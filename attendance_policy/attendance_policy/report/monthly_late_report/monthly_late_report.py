@@ -1,3 +1,5 @@
+from datetime import datetime, time as dtime
+
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate, now, today
@@ -5,6 +7,9 @@ from frappe.utils import cint, flt, get_first_day, get_last_day, getdate, now, t
 from attendance_policy.tasks import (
 	calculate_employee_deduction,
 	get_exempt_employees,
+	get_grade,
+	is_holiday,
+	on_leave,
 	settings,
 )
 
@@ -44,6 +49,82 @@ def _as_time_str(value):
 	return str(value)
 
 
+def _exempt_checkin_logs(emp, info, start, end, s):
+	"""Builds synthetic late rows for an exempt employee from Employee Checkin.
+
+	Exempt employees do not get Late Arrival Log entries, so their lateness is
+	derived directly from check-ins using the same grading rules.
+	"""
+	checkin_filters = {
+		"employee": emp,
+		"time": [
+			"between",
+			[
+				datetime.combine(getdate(start), dtime.min),
+				datetime.combine(getdate(end), dtime.max),
+			],
+		],
+	}
+	if not getattr(s, "include_skip_auto_attendance_checkins", 1):
+		checkin_filters["skip_auto_attendance"] = 0
+
+	checkins = frappe.get_all(
+		"Employee Checkin",
+		filters=checkin_filters,
+		fields=["time", "log_type"],
+		order_by="time asc",
+	)
+	if not checkins:
+		return []
+
+	by_date = {}
+	for c in checkins:
+		by_date.setdefault(getdate(c.get("time")), []).append(c)
+
+	rows = []
+	for d, day in sorted(by_date.items()):
+		if info.get("date_of_joining") and getdate(info.get("date_of_joining")) > d:
+			continue
+		if info.get("relieving_date") and getdate(info.get("relieving_date")) < d:
+			continue
+		if is_holiday(emp, d):
+			continue
+		if on_leave(emp, d):
+			continue
+
+		in_logs = [c for c in day if c.get("log_type") == "IN"]
+		out_logs = [c for c in day if c.get("log_type") == "OUT"]
+
+		first = in_logs[0] if in_logs else day[0]
+		last = out_logs[-1] if out_logs else (day[-1] if len(day) > 1 else None)
+		if last and last.get("time") <= first.get("time") and len(day) > 1:
+			candidates = [c for c in day if c.get("time") > first.get("time")]
+			last = candidates[-1] if candidates else None
+
+		grade, _days = get_grade(first.get("time").time(), s)
+		if not grade:
+			continue
+
+		rows.append(
+			{
+				"name": None,
+				"employee": emp,
+				"employee_name": info.get("employee_name"),
+				"department": info.get("department"),
+				"attendance_date": d,
+				"arrival_time": first.get("time").time(),
+				"exit_time": last.get("time").time() if last else None,
+				"grade": grade,
+				"deduction_days": 0,
+				"status": "Exempt",
+				"deduction_entry": None,
+				"_synthetic": True,
+			}
+		)
+
+	return rows
+
+
 def collect(filters):
 	"""Builds the monthly report dataset (summary, detail and deduction rows)."""
 	filters = frappe._dict(filters or {})
@@ -51,12 +132,14 @@ def collect(filters):
 	start, end = _resolve_period(filters)
 	threshold = cint(s.habitual_threshold) or 3
 	exempt = list(get_exempt_employees(s))
+	exempt_set = set(exempt)
+	include_exempt = cint(filters.get("include_exempt"))
 	company = filters.get("company") or s.company
 	department = filters.get("department")
 	only_habitual = cint(filters.get("only_habitual"))
 
 	log_filters = {"attendance_date": ["between", [start, end]]}
-	if exempt:
+	if exempt and not include_exempt:
 		log_filters["employee"] = ["not in", exempt]
 
 	logs_all = frappe.get_all(
@@ -98,6 +181,8 @@ def collect(filters):
 	)
 
 	names = {l.get("employee") for l in logs_all} | {d.get("employee") for d in ded_entries_all}
+	if include_exempt:
+		names |= exempt_set
 	emp_map = _employee_info(names)
 
 	def emp_ok(emp):
@@ -113,6 +198,25 @@ def collect(filters):
 
 	logs = [l for l in logs_all if emp_ok(l.get("employee"))]
 	deductions = [d for d in ded_entries_all if emp_ok(d.get("employee"))]
+
+	# Exempt employees have no Late Arrival Log; derive their lateness from check-ins
+	if include_exempt:
+		existing = {(l.get("employee"), getdate(l.get("attendance_date"))) for l in logs}
+		for emp in exempt:
+			info = emp_map.get(emp)
+			if not info or not emp_ok(emp):
+				continue
+			for synthetic in _exempt_checkin_logs(emp, info, start, end, s):
+				key = (emp, getdate(synthetic["attendance_date"]))
+				if key in existing:
+					continue
+				logs.append(synthetic)
+				existing.add(key)
+		# Exempt employees are never deducted; reflect that in the detail sheet too
+		for l in logs:
+			if l.get("employee") in exempt_set:
+				l["deduction_days"] = 0
+				l["status"] = "Exempt"
 
 	ded_by_emp = {}
 	for d in deductions:
@@ -146,7 +250,8 @@ def collect(filters):
 		)
 		for e in active:
 			if e.get("name") in exempt:
-				continue
+				if not include_exempt:
+					continue
 			if e.get("date_of_joining") and getdate(e.get("date_of_joining")) > end:
 				continue
 			if e.get("relieving_date") and getdate(e.get("relieving_date")) < start:
@@ -181,7 +286,12 @@ def collect(filters):
 			continue
 
 		entry = ded_by_emp.get(emp)
-		if entry:
+		is_exempt = emp in exempt_set
+		if is_exempt:
+			leave_days = salary_days = salary_amount = 0
+			deduction_status = "Exempt"
+			days = 0
+		elif entry:
 			leave_days = flt(entry.get("from_leave"))
 			salary_days = flt(entry.get("from_salary"))
 			salary_amount = flt(entry.get("salary_amount"))
@@ -214,6 +324,7 @@ def collect(filters):
 				"g3": g3,
 				"total": total,
 				"habitual": "Yes" if total >= threshold else "No",
+				"is_exempt": "Yes" if is_exempt else "No",
 				"days": days,
 				"leave_days": leave_days,
 				"salary_days": salary_days,
@@ -227,6 +338,9 @@ def collect(filters):
 
 	included = {r["employee"] for r in rows}
 	detail = [l for l in logs if l.get("employee") in included]
+	detail.sort(
+		key=lambda l: (getdate(l.get("attendance_date")), l.get("employee") or "")
+	)
 	if only_habitual:
 		deductions = [d for d in deductions if d.get("employee") in included]
 
@@ -237,6 +351,8 @@ def collect(filters):
 		"company": company,
 		"department": department,
 		"only_habitual": only_habitual,
+		"include_exempt": include_exempt,
+		"exempt_count": len([r for r in rows if r.get("is_exempt") == "Yes"]),
 		"rows": rows,
 		"detail": detail,
 		"deductions": deductions,
@@ -257,6 +373,7 @@ def execute(filters=None):
 		{"label": _("Grade 3"), "fieldname": "g3", "fieldtype": "Int", "width": 75},
 		{"label": _("Total Late"), "fieldname": "total", "fieldtype": "Int", "width": 90},
 		{"label": _("Habitual"), "fieldname": "habitual", "fieldtype": "Data", "width": 100},
+		{"label": _("Exempt"), "fieldname": "is_exempt", "fieldtype": "Data", "width": 80},
 		{"label": _("Deduction Days"), "fieldname": "days", "fieldtype": "Float", "precision": 2, "width": 115},
 		{"label": _("Leave Days"), "fieldname": "leave_days", "fieldtype": "Float", "precision": 2, "width": 95},
 		{"label": _("Salary Days"), "fieldname": "salary_days", "fieldtype": "Float", "precision": 2, "width": 95},
@@ -325,6 +442,7 @@ def _build_workbook(result):
 		"Grade 3",
 		"Total Late",
 		"Habitual",
+		"Exempt",
 		"Deduction Days",
 		"Leave Days",
 		"Salary Days",
@@ -343,6 +461,7 @@ def _build_workbook(result):
 			r["g3"],
 			r["total"],
 			r["habitual"],
+			r["is_exempt"],
 			r["days"],
 			r["leave_days"],
 			r["salary_days"],
@@ -362,6 +481,7 @@ def _build_workbook(result):
 			sum(r["g2"] for r in result["rows"]),
 			sum(r["g3"] for r in result["rows"]),
 			sum(r["total"] for r in result["rows"]),
+			"",
 			"",
 			flt(sum(r["days"] for r in result["rows"]), 4),
 			flt(sum(r["leave_days"] for r in result["rows"]), 4),
@@ -474,6 +594,8 @@ def _build_workbook(result):
 		["Department", result["department"] or "All"],
 		["Habitual Threshold", result["threshold"]],
 		["Only Habitual", "Yes" if result["only_habitual"] else "No"],
+		["Include Exempt Employees", "Yes" if result["include_exempt"] else "No"],
+		["Exempt Employees Included", result["exempt_count"]],
 		["Total Employees", len(result["rows"])],
 		["Habitual Employees", sum(1 for r in result["rows"] if r["habitual"] == "Yes")],
 		["Total Late Logs", len(result["detail"])],
@@ -492,13 +614,14 @@ def _build_workbook(result):
 
 
 @frappe.whitelist()
-def download_excel(month=None, department=None, company=None, only_habitual=0):
+def download_excel(month=None, department=None, company=None, only_habitual=0, include_exempt=0):
 	frappe.only_for(["HR Manager", "HR User", "System Manager"])
 	filters = frappe._dict(
 		month=month,
 		department=department,
 		company=company,
 		only_habitual=only_habitual,
+		include_exempt=include_exempt,
 	)
 	result = collect(filters)
 

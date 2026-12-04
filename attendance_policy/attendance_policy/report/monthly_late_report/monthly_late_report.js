@@ -24,6 +24,11 @@ frappe.query_reports["Monthly Late Report"] = {
 			label: __("Only Habitual Late-Comers"),
 			fieldtype: "Check",
 		},
+		{
+			fieldname: "include_exempt",
+			label: __("Include Exempt Employees"),
+			fieldtype: "Check",
+		},
 	],
 	onload: function (report) {
 		report.page.add_inner_button(__("Download Excel"), function () {
@@ -54,6 +59,12 @@ frappe.query_reports["Monthly Late Report"] = {
 				return `<span class="indicator-pill red" style="font-weight: 700;">Habitual</span>`;
 			}
 			return `<span class="indicator-pill green">No</span>`;
+		}
+		if (column.fieldname === "is_exempt") {
+			if (data.is_exempt === "Yes") {
+				return `<span class="indicator-pill orange">Exempt</span>`;
+			}
+			return "";
 		}
 		if (column.fieldname === "g1" && data.g1 > 0) {
 			return `<span style="color: #b45309; font-weight: 600;">${data.g1}</span>`;
