@@ -120,6 +120,17 @@
    "type": "Link"
   },
   {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Late Report",
+   "link_count": 0,
+   "link_to": "Monthly Late Report",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
    "hidden": 0,
    "is_query_report": 0,
    "label": "Late Arrival Charts",
@@ -139,7 +150,7 @@
    "type": "Link"
   }
  ],
- "modified": "2026-10-29 15:30:00",
+ "modified": "2026-12-04 10:45:00",
  "modified_by": "Administrator",
  "module": "Attendance Policy",
  "name": "Attendance Policy",
