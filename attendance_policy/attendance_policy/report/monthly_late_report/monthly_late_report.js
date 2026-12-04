@@ -78,6 +78,9 @@ frappe.query_reports["Monthly Late Report"] = {
 		if (column.fieldname === "days" && data.days > 0) {
 			return `<span style="font-weight: 700; color: #dc2626;">${parseFloat(data.days).toFixed(2)}d</span>`;
 		}
+		if (column.fieldname === "off_days" && data.off_days > 0) {
+			return `<span style="font-weight: 700; color: #b45309;">${data.off_days}</span>`;
+		}
 		return value;
 	},
 };

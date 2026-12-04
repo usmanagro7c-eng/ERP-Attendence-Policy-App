@@ -1,8 +1,8 @@
-from datetime import datetime, time as dtime
+from datetime import datetime, time as dtime, timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_first_day, get_last_day, getdate, now, today
+from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, getdate, now, today
 
 from attendance_policy.tasks import (
 	calculate_employee_deduction,
@@ -123,6 +123,74 @@ def _exempt_checkin_logs(emp, info, start, end, s):
 		)
 
 	return rows
+
+
+def _off_dates(emp, info, present_dates, start, end, holiday_dates_for):
+	start = getdate(start)
+	end = getdate(end)
+	if info.get("date_of_joining"):
+		start = max(start, getdate(info.get("date_of_joining")))
+	if info.get("relieving_date"):
+		end = min(end, getdate(info.get("relieving_date")))
+	if start > end:
+		return []
+
+	holidays = holiday_dates_for(emp)
+	offs = []
+	d = start
+	while d <= end:
+		if d.weekday() != 6 and d not in holidays and d not in present_dates:
+			offs.append(d)
+		d += timedelta(days=1)
+	return offs
+
+
+def _checkin_presence(employees, start, end, s):
+	if not employees or getdate(start) > getdate(end):
+		return {}
+	checkin_filters = {
+		"employee": ["in", list(employees)],
+		"time": [
+			"between",
+			[
+				datetime.combine(getdate(start), dtime.min),
+				datetime.combine(getdate(end), dtime.max),
+			],
+		],
+	}
+	if not getattr(s, "include_skip_auto_attendance_checkins", 1):
+		checkin_filters["skip_auto_attendance"] = 0
+
+	presence = {}
+	for c in frappe.get_all(
+		"Employee Checkin",
+		filters=checkin_filters,
+		fields=["employee", "time"],
+		order_by="time asc",
+	):
+		presence.setdefault(c.get("employee"), set()).add(getdate(c.get("time")))
+	return presence
+
+
+def _holiday_date_lookup(start, end):
+	from erpnext.setup.doctype.employee.employee import get_holiday_list_for_employee
+
+	cache = {}
+
+	def holiday_dates_for(emp):
+		hl = get_holiday_list_for_employee(emp, raise_exception=False)
+		if not hl:
+			return set()
+		if hl not in cache:
+			dates = frappe.get_all(
+				"Holiday",
+				filters={"parent": hl, "holiday_date": ["between", [start, end]]},
+				pluck="holiday_date",
+			)
+			cache[hl] = {getdate(d) for d in dates}
+		return cache[hl]
+
+	return holiday_dates_for
 
 
 def collect(filters):
@@ -272,6 +340,25 @@ def collect(filters):
 		employee_rows.setdefault(emp, {"info": info, "logs": []})
 		employee_rows[emp]["logs"] = ls
 
+	off_end = end
+	today_date = getdate(today())
+	if getdate(end) >= today_date:
+		# Do not count today or future dates as off days for the current month
+		off_end = add_days(today_date, -1)
+
+	present = _checkin_presence(employee_rows.keys(), start, off_end, s)
+	holiday_dates_for = _holiday_date_lookup(start, off_end)
+	off_by_emp = {}
+	for emp, payload in employee_rows.items():
+		off_by_emp[emp] = _off_dates(
+			emp,
+			payload["info"],
+			present.get(emp, set()),
+			start,
+			off_end,
+			holiday_dates_for,
+		)
+
 	rows = []
 	for emp, payload in employee_rows.items():
 		info = payload["info"]
@@ -281,6 +368,9 @@ def collect(filters):
 		g3 = sum(1 for l in ls if l.get("grade") == "Grade 3")
 		total = len(ls)
 		days = flt(sum(flt(l.get("deduction_days")) for l in ls), 4)
+		off_dates = off_by_emp.get(emp, [])
+		off_days = len(off_dates)
+		off_dates_str = ", ".join(d.strftime("%d %b") for d in off_dates)
 
 		if only_habitual and total < threshold:
 			continue
@@ -331,6 +421,8 @@ def collect(filters):
 				"salary_amount": salary_amount,
 				"deduction_status": deduction_status,
 				"dates": dates,
+				"off_days": off_days,
+				"off_dates": off_dates_str,
 			}
 		)
 
@@ -380,6 +472,8 @@ def execute(filters=None):
 		{"label": _("Salary Amount"), "fieldname": "salary_amount", "fieldtype": "Currency", "width": 120},
 		{"label": _("Deduction Status"), "fieldname": "deduction_status", "fieldtype": "Data", "width": 120},
 		{"label": _("Late Dates"), "fieldname": "dates", "fieldtype": "Small Text", "width": 220},
+		{"label": _("Off Days"), "fieldname": "off_days", "fieldtype": "Int", "width": 90},
+		{"label": _("Off Dates"), "fieldname": "off_dates", "fieldtype": "Small Text", "width": 220},
 	]
 
 	return columns, result["rows"]
@@ -449,6 +543,8 @@ def _build_workbook(result):
 		"Salary Amount",
 		"Deduction Status",
 		"Late Dates",
+		"Off Days",
+		"Off Dates",
 	]
 	summary_rows = [
 		[
@@ -468,6 +564,8 @@ def _build_workbook(result):
 			r["salary_amount"],
 			r["deduction_status"],
 			r["dates"],
+			r["off_days"],
+			r["off_dates"],
 		]
 		for r in result["rows"]
 	]
@@ -488,6 +586,8 @@ def _build_workbook(result):
 			flt(sum(r["salary_days"] for r in result["rows"]), 4),
 			flt(sum(r["salary_amount"] for r in result["rows"]), 2),
 			"",
+			"",
+			sum(r["off_days"] for r in result["rows"]),
 			"",
 		]
 	)
@@ -599,6 +699,10 @@ def _build_workbook(result):
 		["Total Employees", len(result["rows"])],
 		["Habitual Employees", sum(1 for r in result["rows"] if r["habitual"] == "Yes")],
 		["Total Late Logs", len(result["detail"])],
+		[
+			"Total Off Days",
+			sum(r.get("off_days", 0) for r in result["rows"]),
+		],
 		["Total Deduction Days", flt(sum(r["days"] for r in result["rows"]), 4)],
 		["Generated On", now()],
 		[
