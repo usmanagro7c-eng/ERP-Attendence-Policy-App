@@ -1,7 +1,7 @@
 {
  "doctype": "Report",
  "name": "Daily Attendance Summary",
- "ref_doctype": "Employee Checkin",
+ "ref_doctype": "Late Arrival Log",
  "report_name": "Daily Attendance Summary",
  "report_type": "Script Report",
  "is_standard": "Yes",

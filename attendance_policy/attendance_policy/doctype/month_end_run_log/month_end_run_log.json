@@ -1,0 +1,152 @@
+{
+ "actions": [],
+ "autoname": "format:MERL-{#####}",
+ "creation": "2026-12-04 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "period_end",
+  "run_type",
+  "run_by",
+  "run_on",
+  "section_totals",
+  "employees_processed",
+  "total_late_days",
+  "total_leave_days",
+  "total_salary_days",
+  "total_salary_amount",
+  "total_waived_days",
+  "total_net_overtime_minutes",
+  "section_details",
+  "employee_details"
+ ],
+ "fields": [
+  {
+   "fieldname": "period_end",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Period End",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "run_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Run Type",
+   "options": "Dry Run\nLive Run",
+   "read_only": 1
+  },
+  {
+   "fieldname": "run_by",
+   "fieldtype": "Link",
+   "label": "Run By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "run_on",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Run On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_totals",
+   "fieldtype": "Section Break",
+   "label": "Totals"
+  },
+  {
+   "fieldname": "employees_processed",
+   "fieldtype": "Int",
+   "in_list_view": 1,
+   "label": "Employees Processed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_late_days",
+   "fieldtype": "Float",
+   "label": "Total Late Days",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_leave_days",
+   "fieldtype": "Float",
+   "label": "Total Leave Days Deducted",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_salary_days",
+   "fieldtype": "Float",
+   "label": "Total Salary Days Deducted",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_salary_amount",
+   "fieldtype": "Currency",
+   "label": "Total Salary Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_waived_days",
+   "fieldtype": "Float",
+   "label": "Total Waived by Overtime (Days)",
+   "precision": "4",
+   "read_only": 1
+  },
+  {
+   "fieldname": "total_net_overtime_minutes",
+   "fieldtype": "Int",
+   "label": "Total Net Overtime (Minutes)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_details",
+   "fieldtype": "Section Break",
+   "label": "Per Employee Summary"
+  },
+  {
+   "fieldname": "employee_details",
+   "fieldtype": "Table",
+   "label": "Employee Details",
+   "options": "Month End Run Log Employee",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-04 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Attendance Policy",
+ "name": "Month End Run Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager"
+  },
+  {
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User"
+  }
+ ],
+ "sort_field": "run_on",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 0
+}

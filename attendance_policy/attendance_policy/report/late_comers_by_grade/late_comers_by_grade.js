@@ -3,32 +3,12 @@
 
 frappe.query_reports["Late Comers by Grade"] = {
 	filters: [
-		{
-			fieldname: "from_date",
-			label: __("From Date"),
-			fieldtype: "Date",
-			default: frappe.datetime.month_start(),
-			reqd: 1,
-		},
-		{
-			fieldname: "to_date",
-			label: __("To Date"),
-			fieldtype: "Date",
-			default: frappe.datetime.get_today(),
-			reqd: 1,
-		},
-		{
-			fieldname: "employee",
-			label: __("Employee"),
-			fieldtype: "Link",
-			options: "Employee",
-		},
-		{
-			fieldname: "department",
-			label: __("Department"),
-			fieldtype: "Link",
-			options: "Department",
-		},
+		{ fieldname: "from_date", label: __("From Date"), fieldtype: "Date", default: frappe.datetime.month_start(), reqd: 1 },
+		{ fieldname: "to_date", label: __("To Date"), fieldtype: "Date", default: frappe.datetime.get_today(), reqd: 1 },
+		{ fieldname: "company", label: __("Company"), fieldtype: "Link", options: "Company" },
+		{ fieldname: "department", label: __("Department"), fieldtype: "Link", options: "Department" },
+		{ fieldname: "employee", label: __("Employee"), fieldtype: "Link", options: "Employee" },
+		{ fieldname: "status", label: __("Status"), fieldtype: "Select", options: "\nOn Time\nLate\nCovered by Overtime\nAbsent\nOn Leave\nExempt" },
 	],
 	formatter: function (value, row, column, data, default_formatter) {
 		value = default_formatter(value, row, column, data);
@@ -45,6 +25,9 @@ frappe.query_reports["Late Comers by Grade"] = {
 		}
 		if (column.fieldname === "g3" && data.g3 > 0) {
 			return `<span style="color: #b91c1c; font-weight: 700; background: #fee2e2; padding: 2px 8px; border-radius: 10px;">${data.g3}</span>`;
+		}
+		if (column.fieldname === "waived_days" && data.waived_days > 0) {
+			return `<span style="color: #1d4ed8; font-weight: 700; background: #dbeafe; padding: 2px 8px; border-radius: 10px;">${data.waived_days}</span>`;
 		}
 		if (column.fieldname === "dates" && data.dates) {
 			return `<span class="text-muted" style="font-size: 11px;">${data.dates}</span>`;

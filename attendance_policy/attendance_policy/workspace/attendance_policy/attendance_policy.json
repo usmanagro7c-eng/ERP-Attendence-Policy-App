@@ -5,6 +5,10 @@
    "label": "Late Comers by Grade (Stacked)"
   },
   {
+   "chart_name": "Grade Distribution This Month",
+   "label": "Grade Distribution (This Month)"
+  },
+  {
    "chart_name": "Late Arrivals by Grade",
    "label": "Late Arrivals by Grade"
   },
@@ -17,7 +21,7 @@
    "label": "Late Arrivals Trend"
   }
  ],
- "content": "[{\"type\":\"header\",\"data\":{\"text\":\"Attendance Policy\",\"col\":12}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Attendance Policy Settings\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Late Arrival Log\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Late Deduction Entry\",\"col\":3}},{\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"type\":\"card\",\"data\":{\"card_name\":\"Late Arrival Charts\",\"col\":8}}]",
+ "content": "[{\"type\":\"header\",\"data\":{\"text\":\"Attendance Policy\",\"col\":12}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Attendance Policy Settings\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Monthly Attendance Report\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Daily Attendance Summary\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Monthly Attendance & Deduction Summary\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Overtime Summary\",\"col\":3}},{\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Employee Timing Sheet\",\"col\":3}},{\"type\":\"card\",\"data\":{\"card_name\":\"Quick Actions\",\"col\":4}},{\"type\":\"card\",\"data\":{\"card_name\":\"Reports\",\"col\":4}},{\"type\":\"card\",\"data\":{\"card_name\":\"Dashboard\",\"col\":4}}]",
  "creation": "2026-10-28 12:04:00",
  "custom_blocks": [],
  "docstatus": 0,
@@ -32,51 +36,70 @@
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Settings",
+   "label": "Quick Actions",
    "link_count": 0,
    "onboard": 0,
    "type": "Card Break"
   },
   {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 0,
    "label": "Attendance Policy Settings",
-   "link_count": 0,
    "link_to": "Attendance Policy Settings",
    "link_type": "DocType",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
   },
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Logs and Deductions",
-   "link_count": 0,
+   "label": "Monthly Attendance Report",
+   "link_to": "Monthly Attendance Report",
+   "link_type": "DocType",
    "onboard": 0,
-   "type": "Card Break"
+   "type": "Link",
+   "dependencies": ""
   },
   {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 0,
    "label": "Late Arrival Log",
-   "link_count": 0,
    "link_to": "Late Arrival Log",
    "link_type": "DocType",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
   },
   {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 0,
    "label": "Late Deduction Entry",
-   "link_count": 0,
    "link_to": "Late Deduction Entry",
    "link_type": "DocType",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Month-End Run Log",
+   "link_to": "Month End Run Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Timing Change Log",
+   "link_to": "Attendance Timing Change Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
   },
   {
    "hidden": 0,
@@ -87,67 +110,92 @@
    "type": "Card Break"
   },
   {
-   "dependencies": "",
-   "hidden": 0,
-   "is_query_report": 1,
-   "label": "Late Comers by Grade",
-   "link_count": 0,
-   "link_to": "Late Comers by Grade",
-   "link_type": "Report",
-   "onboard": 0,
-   "type": "Link"
-  },
-  {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
    "label": "Daily Attendance Summary",
-   "link_count": 0,
    "link_to": "Daily Attendance Summary",
    "link_type": "Report",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
   },
   {
-   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Monthly Attendance & Deduction Summary",
+   "link_to": "Monthly Attendance & Deduction Summary",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Overtime Summary",
+   "link_to": "Overtime Summary",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Late Comers by Grade",
+   "link_to": "Late Comers by Grade",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
    "hidden": 0,
    "is_query_report": 1,
    "label": "Habitual Late Comers",
-   "link_count": 0,
    "link_to": "Habitual Late Comers",
    "link_type": "Report",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
   },
   {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 1,
    "label": "Monthly Late Report",
-   "link_count": 0,
    "link_to": "Monthly Late Report",
    "link_type": "Report",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Employee Timing Sheet",
+   "link_to": "Employee Timing Sheet",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
   },
   {
    "hidden": 0,
    "is_query_report": 0,
-   "label": "Late Arrival Charts",
+   "label": "Dashboard",
    "link_count": 0,
    "onboard": 0,
    "type": "Card Break"
   },
   {
-   "dependencies": "",
    "hidden": 0,
    "is_query_report": 0,
    "label": "Late Arrivals Dashboard",
-   "link_count": 0,
    "link_to": "Late Arrivals",
    "link_type": "Dashboard",
    "onboard": 0,
-   "type": "Link"
+   "type": "Link",
+   "dependencies": ""
   }
  ],
  "modified": "2026-12-04 10:45:00",
@@ -162,25 +210,46 @@
  "sequence_id": 20,
  "shortcuts": [
   {
-   "color": "Grey",
-   "doc_view": "",
    "label": "Attendance Policy Settings",
    "link_to": "Attendance Policy Settings",
-   "type": "DocType"
+   "type": "DocType",
+   "color": "Grey",
+   "doc_view": ""
   },
   {
-   "color": "Orange",
-   "doc_view": "List",
-   "label": "Late Arrival Log",
-   "link_to": "Late Arrival Log",
-   "type": "DocType"
+   "label": "Monthly Attendance Report",
+   "link_to": "Monthly Attendance Report",
+   "type": "DocType",
+   "color": "Blue",
+   "doc_view": "List"
   },
   {
-   "color": "Red",
-   "doc_view": "List",
-   "label": "Late Deduction Entry",
-   "link_to": "Late Deduction Entry",
-   "type": "DocType"
+   "label": "Daily Attendance Summary",
+   "link_to": "Daily Attendance Summary",
+   "type": "Report",
+   "is_query_report": 1,
+   "color": "Green"
+  },
+  {
+   "label": "Monthly Attendance & Deduction Summary",
+   "link_to": "Monthly Attendance & Deduction Summary",
+   "type": "Report",
+   "is_query_report": 1,
+   "color": "Orange"
+  },
+  {
+   "label": "Overtime Summary",
+   "link_to": "Overtime Summary",
+   "type": "Report",
+   "is_query_report": 1,
+   "color": "Cyan"
+  },
+  {
+   "label": "Employee Timing Sheet",
+   "link_to": "Employee Timing Sheet",
+   "type": "Report",
+   "is_query_report": 1,
+   "color": "Grey"
   }
  ],
  "title": "Attendance Policy"
