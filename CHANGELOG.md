@@ -2,6 +2,38 @@
 
 All notable changes to the `attendance_policy` Frappe custom app will be documented in this file.
 
+
+## 0.0.5 - Monthly Evidence Report + UI Cleanup
+
+- Added `Monthly Attendance Report` DocType (one per company/month) with frozen JSON snapshot, Excel/PDF attachments, verification status, and versioning/lock support.
+- Added automatic month-end monthly report generation (scheduler 23:45 on last day, after deductions) and manual "Generate Monthly Report" action.
+- Report evidence includes Summary, Leave Detail, Late & Deduction Proof, Overtime Proof, Raw Check-ins, and Rules Used sheets; PDF includes company summary and per-employee evidence sections.
+- Leave day calculation excludes Sundays/official holidays, supports half-day (0.5), and counts cross-month leaves only inside the month; adjacent holiday leave counted by policy shown separately.
+- Verification block compares summary totals to detail rows and surfaces mismatches as warnings.
+- Email to report recipients and in-app notification to HR Managers on report generation.
+- Settings UI reorganized into tabs (General, Employee Timings, Late Rules, Leave Rules, Month-End & Salary, Reports & Email, Exemptions) with clearer labels; office IN/OUT separated from late deduction rules.
+- Added tests for monthly report generation, idempotency, lock/versioning, leave-day rules, evidence totals, Excel sheets, PDF, no-data month, and mismatch warning.
+
+## [v0.0.4] - 2026-12-04
+
+### Added
+- **Per-employee timings:** New `Attendance Policy Employee Timing` child table on `Attendance Policy Settings` (`employee`, `in_time`, `out_time`, `overtime_allowed`, `overtime_until`) with validation and a bulk add/update dialog (department/designation filters).
+- **Global default out time:** Added `default_out_time` (default `18:00:00`). Employees without a timing row use global defaults and have no overtime.
+- **Minute-precision late calculation:** Check-in/out times are truncated to minutes before comparison. `09:00:59` at 09:00 in_time is on time; `09:01:00` is 1 minute late.
+- **Relative grading:** Grade windows are derived from global durations and shifted relative to each employee's own `in_time`.
+- **Overtime offset (same day):** Overtime minutes (`min(out, overtime_until) - out_time`) can waive late deductions when OT >= late minutes. Waived logs are marked `Covered by Overtime` with net overtime recorded; no overtime payment is created.
+- **Daily log audit fields:** `Late Arrival Log` extended with `in_time_used`, `out_time_used`, `late_minutes`, `overtime_minutes`, `overtime_offset_minutes`, `net_overtime_minutes`, and `attendance_status`.
+- **Audit logs:** `Attendance Timing Change Log` (read-only) and `Month-End Run Log` (dry/live run totals + per-employee summary).
+- **New reports:** `Overtime Summary`, `Monthly Attendance & Deduction Summary` (Excel/PDF download), `Employee Timing Sheet`.
+- **Exports:** Settings actions for monthly Excel/PDF download; Month-End Dry Run “Download as Excel”.
+- **Dashboard cards/charts:** On Time Today, Absent Today, Covered by Overtime Today, Net Overtime Hours This Month, Grade Distribution This Month.
+
+### Changed
+- Daily grading, realtime grading, and month-end recompute pending logs with final OUT/overtime data.
+- Month-end skips logs waived by overtime and records them as waived in dry run/run log.
+- Daily Attendance Summary, Late Comers by Grade, Habitual Late Comers extended with HH:MM/overtime/waived columns and filters.
+- Existing unit/integration tests updated for minute-precision boundary; new tests added for overtime/timing/audit/export cases.
+
 ## [v0.0.3] - 2026-10-30
 
 ### Added

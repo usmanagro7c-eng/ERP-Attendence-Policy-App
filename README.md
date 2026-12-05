@@ -6,15 +6,26 @@ Complete Frappe custom app for ERPNext v16 + HRMS v16 that enforces company atte
 
 ## 🎯 Features
 
-### 1. Daily Late Arrival Grading (Memo Section 3)
-- **Arrival Cutoff (09:00 AM)**: Arrival $\le$ 09:00:00 $\rightarrow$ On-time (No deduction).
-- **Grade 1 (09:00:01 to 10:00:00)**: $1/6$ day deduction (default `0.166667`).
-- **Grade 2 (10:00:01 to 11:00:00)**: $1/3$ day deduction (default `0.333333`).
-- **Grade 3 (11:00:01 to 13:30:00)**: $1/2$ day deduction (default `0.5`).
-- **Second Half / Full Day (Arrival $\ge$ 13:30:00)**: $1$ full day deduction (default `1.0`).
-- **Check-in Logic**: Uses first `IN` check-in for arrival time and last `OUT` check-in for exit time.
-- **Half-Day Leave Tolerance**: Configurable toggle (`skip_morning_late_if_half_day_leave`) to skip morning late grading if an approved first-half leave exists.
-- **Employment Boundaries**: Automatically ignores employees prior to their Date of Joining or after their Relieving Date.
+### 1. Daily Late Arrival Grading (Minute Precision)
+- **Minute precision (seconds ignored):** All check-in/out times are truncated to `HH:MM` before comparison.
+- **On-time rule:** employee is on time if `arrival_minute <= in_time` (example: `09:00:59` with in_time `09:00` is on time; `09:01:00` is late by 1 minute).
+- **Global defaults:** `arrival_cutoff` is the default IN time; `default_out_time` is the default OUT time.
+- **Per-employee timings:** each employee can have their own `in_time`, `out_time`, `overtime_allowed`, and `overtime_until` in **Attendance Policy Settings > Employee Timings**. Employees without a row use global defaults and have no overtime.
+- **Grade windows are relative to the employee's own in_time.** Durations are derived from global settings (`grade1_end-arrival_cutoff`, `grade2_end-arrival_cutoff`, `second_half_cutoff-arrival_cutoff`) and shifted to the employee's in_time.
+- **Default (09:00 in_time) grades:** Grade 1 = 1-60 min late (`0.166667` day), Grade 2 = 61-120 min (`0.333333`), Grade 3 = 121 min to before full-day cutoff (`0.5`), Full day at/after full-day cutoff (`1.0`).
+- **Check-in Logic**: Uses first `IN` check-in for arrival and last `OUT` check-in for exit.
+- **Half-Day Leave Tolerance**: `skip_morning_late_if_half_day_leave` skips morning late grading if an approved first-half leave exists.
+- **Employment Boundaries**: Ignores employees prior to Date of Joining or after Relieving Date.
+
+### 1b. Overtime Offsets Late (Same Day)
+- Overtime is counted only when `overtime_allowed` is enabled for the employee and a last OUT punch exists.
+- `overtime_minutes = max(0, min(last_out_minute, overtime_until) - out_time)`; time after `overtime_until` is never counted.
+- If `overtime_minutes >= late_minutes > 0`: late is **waived** (no leave/salary deduction). Log is marked **Covered by Overtime**. `net_overtime_minutes = overtime_minutes - late_minutes`.
+- If `overtime_minutes < late_minutes`: normal grade deduction applies; net overtime = 0.
+- If not late: `net_overtime_minutes = overtime_minutes`.
+- No OUT punch means overtime = 0 (late deduction applies normally).
+- **No overtime salary/payment is created** in this version; only net overtime minutes are recorded/reported (hook point left for future payment).
+- Daily job (21:00) and month-end recompute pending logs with final OUT data. Set `overtime_until` no later than the daily job run time (or rerun/recompute) so overtime is captured.
 
 ### 2. Leave Policy Enforcements (Memo Section 4)
 - **Casual / Sick Leave**:
@@ -80,6 +91,7 @@ The following items are explicitly **out of scope** for this release:
 |-------|------|---------|-------------|
 | `company` | Link (Company) | - | Target company |
 | `arrival_cutoff` | Time | `09:00:00` | On-time arrival threshold |
+| `default_out_time` | Time | `18:00:00` | Default official leaving time (used when employee has no timing row) |
 | `grade1_end` | Time | `10:00:00` | Grade 1 upper bound |
 | `grade2_end` | Time | `11:00:00` | Grade 2 upper bound |
 | `second_half_cutoff` | Time | `13:30:00` | Full day deduction threshold |
@@ -104,6 +116,7 @@ The following items are explicitly **out of scope** for this release:
 | `salary_days_divisor` | Int | `30` | Per-day salary calculation divisor |
 | `create_journal_entry` | Check | `0` | Optionally generate direct journal entries |
 | `exempt_employees` | Table | - | List of employees exempted from late grading, deductions, and absence tracking |
+| `employee_timings` | Table (Employee Attendance Timing) | - | Per-employee in_time/out_time/overtime_allowed/overtime_until. Rows are unique per employee. |
 
 ---
 
@@ -125,6 +138,30 @@ You can automatically provision company shifts, leave types, and holiday lists:
 
 ---
 
+## 📊 Reports, Charts & Exports
+
+### Script Reports (all support filters: Company, From Date/Date/Month, To Date, Department, Employee, Status; Excel/CSV export via Frappe)
+- **Daily Attendance Summary**: in_time, arrival (HH:MM), late minutes, grade, OT, OT offset, net OT, status. Includes donut chart (On Time/Late/Covered by Overtime/Absent/On Leave).
+- **Late Comers by Grade**: excludes days waived by overtime; shows “Waived by Overtime (days)” column; stacked grade chart.
+- **Habitual Late Comers**: excludes waived-by-overtime days; shows waived count and net OT.
+- **Overtime Summary** (new): per employee/day OT minutes, offset, net OT, net OT hours; totals per employee and department; top-15 net OT hours chart.
+- **Monthly Attendance & Deduction Summary** (new): one row per employee/month with working/present/absent/on-time/late-by-grade/waived/late minutes/leave deducted/salary deducted/net OT hours. Excel + PDF download.
+- **Employee Timing Sheet** (new): current in/out/overtime settings for every employee (print/verify).
+
+### Dashboards / Workspace
+- Number cards: Late Today, On Time Today, Absent Today, Covered by Overtime Today, Late This Month, Habitual Late-Comers This Month, Net Overtime Hours This Month.
+- Charts: Daily Late Trend (last 30 days), Grade Distribution (this month), Late Arrivals by Employee, Late Comers by Grade.
+
+### Exports / Logs
+- Settings Actions: **Download Monthly Report (Excel)** and **Download Monthly Report (PDF)** (month/year + optional company/department).
+- Month-End Dry Run modal: shows waived-by-overtime count and **Download as Excel**.
+- Audit logs: **Attendance Timing Change Log** (employee timing changes) and **Month-End Run Log** (dry/live run totals + per-employee summary).
+
+<!-- TODO: add screenshots -->
+- ![Daily Attendance Summary](docs/screenshots/daily-attendance-summary.png)
+- ![Overtime Summary](docs/screenshots/overtime-summary.png)
+- ![Month-End Dry Run](docs/screenshots/month-end-dry-run.png)
+
 ## 🧪 Automated Testing
 
 Run the full Frappe automated integration test suite:
@@ -144,3 +181,25 @@ OK
 
 ## 📄 License
 MIT License.
+
+## 9. Monthly Attendance Report (Automatic + Evidence)
+
+- A scheduled job runs on the last day of each month at 23:45 (after month-end deductions) and generates a **Monthly Attendance Report** (one per company per month).
+- Manual generation is available from **Attendance Policy Settings → Generate Monthly Report** for any past month.
+- Idempotent: regenerating the same unlocked month updates the same record. If a month is locked (after month-end submission), regeneration creates a new version and keeps the previous report linked.
+- Output:
+  - Excel (attached): `Summary`, `Leave Detail`, `Late & Deduction Proof`, `Overtime Proof`, `Raw Check-ins`, `Rules Used`, `Verification`.
+  - PDF (attached): company summary + one evidence section per employee.
+  - Email to `Reports & Email` recipients with both files attached.
+  - In-app notification to HR Managers with link to the report.
+- Verification: totals are cross-checked against detail rows. Any mismatch is shown as a red warning in the report and email.
+- Leave days in the report exclude Sundays and official holidays (employee holiday list, fallback company holiday list). Approved leaves only; half-day = 0.5; cross-month leaves count only days inside the selected month. Adjacent Sunday/holiday leave days counted by policy are shown separately.
+
+## 10. UI Layout (Simplified)
+
+- **Attendance Policy Settings** is organized into tabs: General, Employee Timings, Late Rules, Leave Rules, Month-End & Salary, Reports & Email, Exemptions.
+- **General** holds company and office IN/OUT times. **Late Rules** holds deduction start/cutoffs and grade fractions (separate from office timing).
+- Main actions are available as buttons: Dry Run Month-End, Run Month-End, Generate Monthly Report.
+- Workspace includes shortcuts to Monthly Attendance Reports and key reports.
+
+## 11. Testing
