@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to the `attendance_policy` Frappe custom app will be documented in this file.
 
@@ -24,8 +24,8 @@ All notable changes to the `attendance_policy` Frappe custom app will be documen
 - **Overtime offset (same day):** Overtime minutes (`min(out, overtime_until) - out_time`) can waive late deductions when OT >= late minutes. Waived logs are marked `Covered by Overtime` with net overtime recorded; no overtime payment is created.
 - **Daily log audit fields:** `Late Arrival Log` extended with `in_time_used`, `out_time_used`, `late_minutes`, `overtime_minutes`, `overtime_offset_minutes`, `net_overtime_minutes`, and `attendance_status`.
 - **Audit logs:** `Attendance Timing Change Log` (read-only) and `Month-End Run Log` (dry/live run totals + per-employee summary).
-- **New reports:** `Overtime Summary`, `Monthly Attendance & Deduction Summary` (Excel/PDF download), `Employee Timing Sheet`.
-- **Exports:** Settings actions for monthly Excel/PDF download; Month-End Dry Run “Download as Excel”.
+- **New reports:** `Overtime Summary`, `Monthly Attendance Deduction Summary` (Excel/PDF download), `Employee Timing Sheet`.
+- **Exports:** Settings actions for monthly Excel/PDF download; Month-End Dry Run â€œDownload as Excelâ€.
 - **Dashboard cards/charts:** On Time Today, Absent Today, Covered by Overtime Today, Net Overtime Hours This Month, Grade Distribution This Month.
 
 ### Changed

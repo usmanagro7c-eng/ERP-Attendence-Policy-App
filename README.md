@@ -1,10 +1,10 @@
-# Attendance Policy
+﻿# Attendance Policy
 
 Complete Frappe custom app for ERPNext v16 + HRMS v16 that enforces company attendance and leave rules, automates late-arrival deductions, sends daily attendance emails, provides late-comer analytics, and posts month-end salary deductions.
 
 ---
 
-## 🎯 Features
+## ðŸŽ¯ Features
 
 ### 1. Daily Late Arrival Grading (Minute Precision)
 - **Minute precision (seconds ignored):** All check-in/out times are truncated to `HH:MM` before comparison.
@@ -54,7 +54,7 @@ Complete Frappe custom app for ERPNext v16 + HRMS v16 that enforces company atte
 
 ---
 
-## 🏛️ Architectural Design Choices
+## ðŸ›ï¸ Architectural Design Choices
 
 ### Adjacent Holiday Leave Counting (`Leave Ledger Entry`)
 When a Casual Leave application with adjacent holidays is submitted without justification:
@@ -77,7 +77,7 @@ To ensure accurate salary slip generation:
 
 ---
 
-## 🚫 Out of Scope
+## ðŸš« Out of Scope
 
 The following items are explicitly **out of scope** for this release:
 - **Early Leaving Penalties**: The memo only penalizes late arrival. Early departures are recorded in the exit log but not penalized.
@@ -85,7 +85,7 @@ The following items are explicitly **out of scope** for this release:
 
 ---
 
-## ⚙️ Attendance Policy Settings Reference
+## âš™ï¸ Attendance Policy Settings Reference
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -120,7 +120,7 @@ The following items are explicitly **out of scope** for this release:
 
 ---
 
-## 🚀 Installation & Setup
+## ðŸš€ Installation & Setup
 
 ### 1. Install App
 ```bash
@@ -138,14 +138,14 @@ You can automatically provision company shifts, leave types, and holiday lists:
 
 ---
 
-## 📊 Reports, Charts & Exports
+## ðŸ“Š Reports, Charts & Exports
 
 ### Script Reports (all support filters: Company, From Date/Date/Month, To Date, Department, Employee, Status; Excel/CSV export via Frappe)
 - **Daily Attendance Summary**: in_time, arrival (HH:MM), late minutes, grade, OT, OT offset, net OT, status. Includes donut chart (On Time/Late/Covered by Overtime/Absent/On Leave).
-- **Late Comers by Grade**: excludes days waived by overtime; shows “Waived by Overtime (days)” column; stacked grade chart.
+- **Late Comers by Grade**: excludes days waived by overtime; shows â€œWaived by Overtime (days)â€ column; stacked grade chart.
 - **Habitual Late Comers**: excludes waived-by-overtime days; shows waived count and net OT.
 - **Overtime Summary** (new): per employee/day OT minutes, offset, net OT, net OT hours; totals per employee and department; top-15 net OT hours chart.
-- **Monthly Attendance & Deduction Summary** (new): one row per employee/month with working/present/absent/on-time/late-by-grade/waived/late minutes/leave deducted/salary deducted/net OT hours. Excel + PDF download.
+- **Monthly Attendance Deduction Summary** (new): one row per employee/month with working/present/absent/on-time/late-by-grade/waived/late minutes/leave deducted/salary deducted/net OT hours. Excel + PDF download.
 - **Employee Timing Sheet** (new): current in/out/overtime settings for every employee (print/verify).
 
 ### Dashboards / Workspace
@@ -162,7 +162,7 @@ You can automatically provision company shifts, leave types, and holiday lists:
 - ![Overtime Summary](docs/screenshots/overtime-summary.png)
 - ![Month-End Dry Run](docs/screenshots/month-end-dry-run.png)
 
-## 🧪 Automated Testing
+## ðŸ§ª Automated Testing
 
 Run the full Frappe automated integration test suite:
 ```bash
@@ -179,13 +179,13 @@ OK
 
 ---
 
-## 📄 License
+## ðŸ“„ License
 MIT License.
 
 ## 9. Monthly Attendance Report (Automatic + Evidence)
 
 - A scheduled job runs on the last day of each month at 23:45 (after month-end deductions) and generates a **Monthly Attendance Report** (one per company per month).
-- Manual generation is available from **Attendance Policy Settings → Generate Monthly Report** for any past month.
+- Manual generation is available from **Attendance Policy Settings â†’ Generate Monthly Report** for any past month.
 - Idempotent: regenerating the same unlocked month updates the same record. If a month is locked (after month-end submission), regeneration creates a new version and keeps the previous report linked.
 - Output:
   - Excel (attached): `Summary`, `Leave Detail`, `Late & Deduction Proof`, `Overtime Proof`, `Raw Check-ins`, `Rules Used`, `Verification`.
@@ -203,3 +203,4 @@ MIT License.
 - Workspace includes shortcuts to Monthly Attendance Reports and key reports.
 
 ## 11. Testing
+

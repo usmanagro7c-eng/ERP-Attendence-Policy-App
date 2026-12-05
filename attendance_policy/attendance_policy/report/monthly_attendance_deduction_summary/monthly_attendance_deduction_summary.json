@@ -1,8 +1,8 @@
 {
  "doctype": "Report",
- "name": "Monthly Attendance & Deduction Summary",
+ "name": "Monthly Attendance Deduction Summary",
  "ref_doctype": "Late Arrival Log",
- "report_name": "Monthly Attendance & Deduction Summary",
+ "report_name": "Monthly Attendance Deduction Summary",
  "report_type": "Script Report",
  "is_standard": "Yes",
  "module": "Attendance Policy",
@@ -12,3 +12,4 @@
   {"role": "System Manager"}
  ]
 }
+
