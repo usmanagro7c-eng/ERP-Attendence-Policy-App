@@ -34,7 +34,7 @@ frappe.ui.form.on("Attendance Policy Settings", {
 
 			frm.add_custom_button(__("Generate Monthly Report"), function () {
 				show_generate_monthly_report_dialog(frm);
-			}, __("Actions"));
+			}).addClass("btn-primary");
 
 			frm.add_custom_button(__("Bulk Add/Update Employee Timings"), function () {
 				show_bulk_timing_dialog(frm);
