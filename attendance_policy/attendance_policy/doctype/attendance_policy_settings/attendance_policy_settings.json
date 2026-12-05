@@ -317,6 +317,13 @@
    "default": "1"
   },
   {
+   "fieldname": "send_daily_attendance_to_employees",
+   "fieldtype": "Check",
+   "label": "Send daily attendance email to each employee",
+   "default": "0",
+   "description": "Sends that day's attendance summary to the employee's company/personal email."
+  },
+  {
    "fieldname": "tab_exemptions",
    "fieldtype": "Tab Break",
    "label": "Exemptions"
@@ -392,6 +399,9 @@
   "tab_reports",
   "habitual_threshold",
   "report_recipients",
+  "cb_rep1",
+  "enable_hr_notification",
+  "send_daily_attendance_to_employees",
   "cb_rep1",
   "enable_hr_notification",
   "tab_exemptions",

@@ -1,4 +1,4 @@
-﻿import frappe
+import frappe
 from datetime import datetime, time as dtime
 from frappe import _
 from frappe.utils import (
@@ -406,6 +406,7 @@ def daily_job(date=None):
 			frappe.log_error(title=f"Daily attendance processing failed for {emp}")
 
 	absent = []
+	absent_details = []
 	if not is_holiday_company_wide(date):
 		emp_filters = {"status": "Active"}
 		if getattr(s, "company", None):
@@ -433,10 +434,12 @@ def daily_job(date=None):
 				_upsert_leave_log(e, date, s)
 				continue
 			absent.append(e.employee_name or e.name)
+			absent_details.append({"employee": e.name, "employee_name": e.employee_name or e.name})
 			_upsert_absent_log(e, date, s)
 
 	hab = habitual_this_month(s, date)
 	send_daily_email(s, date, rows, absent, hab)
+	send_employee_daily_emails(s, date, rows, absent_details)
 	if s.enable_hr_notification:
 		send_hr_notification(s, date, rows, absent, hab)
 
@@ -561,6 +564,7 @@ def process_daily_employee(emp, ls, date, s, rows, exempt_emps=None):
 	if emp in exempt_emps:
 		_upsert_exempt_log(emp_details, date, s, arrival=first, last_out=last, employee=emp)
 		rows.append({
+			"employee": emp,
 			"employee_name": emp_details.employee_name or ls[0].employee_name,
 			"first": first,
 			"last": last,
@@ -585,6 +589,7 @@ def process_daily_employee(emp, ls, date, s, rows, exempt_emps=None):
 	if has_leave and not skip_due_to_half_day:
 		_upsert_leave_log(emp_details, date, s)
 		rows.append({
+			"employee": emp,
 			"employee_name": emp_details.employee_name or ls[0].employee_name,
 			"first": first,
 			"last": last,
@@ -616,7 +621,7 @@ def process_daily_employee(emp, ls, date, s, rows, exempt_emps=None):
 	existing = _get_existing_log(emp, date)
 	if existing and existing.status == "Processed":
 		# Don't rewrite processed logs
-		rows.append(_row_from_metrics(emp_details.employee_name or ls[0].employee_name, first, last, timing, metrics))
+		rows.append(_row_from_metrics(emp_details.employee_name or ls[0].employee_name, first, last, timing, metrics, employee=emp))
 		return
 
 	# Upsert for all statuses so the day is auditable
@@ -632,11 +637,12 @@ def process_daily_employee(emp, ls, date, s, rows, exempt_emps=None):
 		status="Pending",
 	)
 
-	rows.append(_row_from_metrics(emp_details.employee_name or ls[0].employee_name, first, last, timing, metrics))
+	rows.append(_row_from_metrics(emp_details.employee_name or ls[0].employee_name, first, last, timing, metrics, employee=emp))
 
 
-def _row_from_metrics(name, first, last, timing, metrics):
+def _row_from_metrics(name, first, last, timing, metrics, employee=None):
 	return {
+		"employee": employee,
 		"employee_name": name,
 		"first": first,
 		"last": last,
@@ -856,6 +862,149 @@ def send_daily_email(s, date, rows, absent, hab=None):
 			+ "</ul>"
 		)
 	frappe.sendmail(recipients=recipients, subject=f"Daily Attendance Report - {date}", message="".join(body))
+
+
+def _employee_emails(emp):
+	info = frappe.db.get_value("Employee", emp, ["company_email", "personal_email"], as_dict=True) or {}
+	emails = []
+	for key in ("company_email", "personal_email"):
+		val = (info.get(key) or "").strip()
+		if val and val.lower() not in [e.lower() for e in emails]:
+			emails.append(val)
+	return emails, (info.get("company_email") or "").strip(), (info.get("personal_email") or "").strip()
+
+
+def _log_daily_attendance_email(*, date, employee, employee_name, company_email, personal_email, recipients, status, error_message=None):
+	existing = frappe.db.get_value(
+		"Daily Attendance Email Log",
+		{"attendance_date": getdate(date), "employee": employee},
+		"name",
+	)
+	if existing:
+		doc = frappe.get_doc("Daily Attendance Email Log", existing)
+	else:
+		doc = frappe.new_doc("Daily Attendance Email Log")
+		doc.attendance_date = getdate(date)
+		doc.employee = employee
+
+	doc.employee_name = employee_name
+	doc.company_email = company_email or None
+	doc.personal_email = personal_email or None
+	doc.recipients = "\n".join(recipients) if recipients else None
+	doc.status = status
+	doc.error_message = (error_message or "")[:500] or None
+	doc.sent_on = now_datetime() if status == "Sent" else None
+	doc.flags.ignore_permissions = True
+	doc.save()
+	return doc.name
+
+
+def send_employee_daily_emails(s, date, rows, absent_details):
+	if not cint(getattr(s, "send_daily_attendance_to_employees", 0)):
+		return
+
+	# Build per-employee payloads (checked-in rows take precedence)
+	by_emp = {}
+	for r in rows:
+		emp = r.get("employee")
+		if not emp:
+			continue
+		by_emp[emp] = r
+	for a in (absent_details or []):
+		emp = a.get("employee")
+		if not emp or emp in by_emp:
+			continue
+		by_emp[emp] = {
+			"employee": emp,
+			"employee_name": a.get("employee_name") or emp,
+			"attendance_status": "Absent",
+			"first": None,
+			"last": None,
+			"late_minutes": 0,
+			"grade": None,
+			"overtime_minutes": 0,
+			"overtime_offset_minutes": 0,
+			"net_overtime_minutes": 0,
+			"in_time_used": None,
+		}
+
+	td = "style='border:1px solid #ddd;padding:6px 10px'"
+	for emp, r in by_emp.items():
+		employee_name = r.get("employee_name") or emp
+		recipients, company_email, personal_email = _employee_emails(emp)
+		if not recipients:
+			try:
+				_log_daily_attendance_email(
+					date=date,
+					employee=emp,
+					employee_name=employee_name,
+					company_email=company_email,
+					personal_email=personal_email,
+					recipients=[],
+					status="No Email",
+					error_message="No company_email or personal_email on Employee.",
+				)
+				frappe.db.commit()
+			except Exception:
+				frappe.db.rollback()
+			continue
+
+		# Skip if already sent for this employee+date
+		already_sent = frappe.db.exists(
+			"Daily Attendance Email Log",
+			{"attendance_date": getdate(date), "employee": emp, "status": "Sent"},
+		)
+		if already_sent:
+			continue
+
+		status = r.get("attendance_status") or ("Late" if r.get("grade") else "On Time")
+		grade = r.get("grade") or ("-" if status in ("On Time", "Absent", "On Leave", "Exempt") else "")
+		subject = f"Your Attendance - {getdate(date).strftime('%d %b %Y')} ({status})"
+		message = [
+			f"<p>Dear {escape_html(employee_name)},</p>",
+			f"<p>Your attendance for <b>{getdate(date).strftime('%A, %d %b %Y')}</b> is below:</p>",
+			"<table style='border-collapse:collapse'>",
+			f"<tr><th {td}>Status</th><td {td}>{escape_html(status)}</td></tr>",
+			f"<tr><th {td}>In Time Rule</th><td {td}>{format_hhmm(r.get('in_time_used')) or '-'}</td></tr>",
+			f"<tr><th {td}>Check-in</th><td {td}>{format_hhmm(r.get('first')) or '-'}</td></tr>",
+			f"<tr><th {td}>Check-out</th><td {td}>{format_hhmm(r.get('last')) or '-'}</td></tr>",
+			f"<tr><th {td}>Late Minutes</th><td {td}>{cint(r.get('late_minutes') or 0)}</td></tr>",
+			f"<tr><th {td}>Grade</th><td {td}>{escape_html(grade or '-')}</td></tr>",
+			f"<tr><th {td}>Overtime Minutes</th><td {td}>{cint(r.get('overtime_minutes') or 0)}</td></tr>",
+			f"<tr><th {td}>OT Offset</th><td {td}>{cint(r.get('overtime_offset_minutes') or 0)}</td></tr>",
+			f"<tr><th {td}>Net OT</th><td {td}>{cint(r.get('net_overtime_minutes') or 0)}</td></tr>",
+			"</table>",
+			"<p style='color:#666;font-size:12px'>This is an automated message from Attendance Policy.</p>",
+		]
+		try:
+			frappe.sendmail(recipients=recipients, subject=subject, message="".join(message))
+			_log_daily_attendance_email(
+				date=date,
+				employee=emp,
+				employee_name=employee_name,
+				company_email=company_email,
+				personal_email=personal_email,
+				recipients=recipients,
+				status="Sent",
+			)
+			frappe.db.commit()
+		except Exception as e:
+			frappe.db.rollback()
+			try:
+				_log_daily_attendance_email(
+					date=date,
+					employee=emp,
+					employee_name=employee_name,
+					company_email=company_email,
+					personal_email=personal_email,
+					recipients=recipients,
+					status="Failed",
+					error_message=frappe.get_traceback() or str(e),
+				)
+				frappe.db.commit()
+			except Exception:
+				frappe.db.rollback()
+			frappe.log_error(title=f"Daily attendance email failed for {emp}")
 
 
 def send_hr_notification(s, date, rows, absent, hab=None):
