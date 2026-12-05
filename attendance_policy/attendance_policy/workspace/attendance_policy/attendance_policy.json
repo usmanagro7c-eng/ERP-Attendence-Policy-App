@@ -104,6 +104,16 @@
   {
    "hidden": 0,
    "is_query_report": 0,
+   "label": "Daily Attendance Email Log",
+   "link_to": "Daily Attendance Email Log",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link",
+   "dependencies": ""
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
    "label": "Reports",
    "link_count": 0,
    "onboard": 0,
