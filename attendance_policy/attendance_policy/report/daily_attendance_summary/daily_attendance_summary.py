@@ -3,7 +3,14 @@ from frappe import _
 from frappe.utils import getdate, today
 from datetime import datetime, time as dtime
 
-from attendance_policy.tasks import format_hhmm, get_exempt_employees, settings
+from attendance_policy.tasks import (
+	compute_required_minutes,
+	compute_worked_minutes,
+	format_hhmm,
+	get_exempt_employees,
+	minutes_to_hhmm,
+	settings,
+)
 
 
 def execute(filters=None):
@@ -64,13 +71,41 @@ def execute(filters=None):
 		rows = _fallback_from_checkins(date, filters, s, exempt)
 
 	data = []
-	totals = {"late_minutes": 0, "overtime_minutes": 0, "overtime_offset_minutes": 0, "net_overtime_minutes": 0}
+	totals = {"late_minutes": 0, "overtime_minutes": 0, "overtime_offset_minutes": 0, "net_overtime_minutes": 0, "required_minutes": 0, "worked_minutes": 0, "shortfall_minutes": 0}
 	for r in rows:
 		status = r.get("attendance_status") or ("Late" if r.get("grade") else "On Time")
 		if status == "Late" and not r.get("grade"):
 			status = "Late"
 		if not status:
 			status = "On Time"
+
+		required_minutes = compute_required_minutes(r.get("in_time_used"), r.get("out_time_used"))
+		worked_minutes = compute_worked_minutes(r.get("arrival_time"), r.get("exit_time"))
+		# For absent/leave/holiday-like statuses, don't count required hours as shortfall by default
+		if status in ("On Leave", "Exempt"):
+			required_minutes = None
+			worked_minutes = None
+		shortfall_minutes = None
+		hours_status = ""
+		if status in ("On Leave", "Exempt"):
+			hours_status = status
+		elif status == "Absent":
+			# absent: required counts, worked 0
+			if required_minutes is None:
+				required_minutes = compute_required_minutes(r.get("in_time_used"), r.get("out_time_used"))
+			worked_minutes = 0
+			shortfall_minutes = required_minutes if required_minutes is not None else None
+			hours_status = "Short" if (shortfall_minutes or 0) > 0 else ""
+		elif worked_minutes is None:
+			hours_status = "Missing OUT" if r.get("arrival_time") else ""
+			shortfall_minutes = required_minutes if required_minutes is not None else None
+		elif required_minutes is None:
+			hours_status = ""
+			shortfall_minutes = None
+		else:
+			shortfall_minutes = required_minutes - worked_minutes
+			hours_status = "Complete" if shortfall_minutes <= 0 else "Short"
+
 		row = {
 			"employee": r.get("employee"),
 			"employee_name": r.get("employee_name"),
@@ -79,6 +114,10 @@ def execute(filters=None):
 			"arrival": format_hhmm(r.get("arrival_time")),
 			"out_time": format_hhmm(r.get("out_time_used")),
 			"exit_time": format_hhmm(r.get("exit_time")),
+			"required_hours": minutes_to_hhmm(required_minutes),
+			"worked_hours": minutes_to_hhmm(worked_minutes) if worked_minutes is not None else "",
+			"shortfall_hours": minutes_to_hhmm(shortfall_minutes) if shortfall_minutes is not None else "",
+			"hours_status": hours_status,
 			"late_minutes": int(r.get("late_minutes") or 0),
 			"late_grade": "" if status == "Covered by Overtime" else (r.get("grade") or ""),
 			"overtime_minutes": int(r.get("overtime_minutes") or 0),
@@ -86,8 +125,14 @@ def execute(filters=None):
 			"net_overtime_minutes": int(r.get("net_overtime_minutes") or 0),
 			"status": status,
 		}
-		for k in totals:
+		for k in ("late_minutes", "overtime_minutes", "overtime_offset_minutes", "net_overtime_minutes"):
 			totals[k] += row[k]
+		if required_minutes is not None:
+			totals["required_minutes"] += required_minutes
+		if worked_minutes is not None:
+			totals["worked_minutes"] += worked_minutes
+		if shortfall_minutes is not None:
+			totals["shortfall_minutes"] += shortfall_minutes
 		data.append(row)
 
 	columns = [
@@ -98,6 +143,10 @@ def execute(filters=None):
 		{"label": _("Arrival"), "fieldname": "arrival", "fieldtype": "Data", "width": 80},
 		{"label": _("Out Time"), "fieldname": "out_time", "fieldtype": "Data", "width": 80},
 		{"label": _("Exit"), "fieldname": "exit_time", "fieldtype": "Data", "width": 80},
+		{"label": _("Required Hrs"), "fieldname": "required_hours", "fieldtype": "Data", "width": 95},
+		{"label": _("Worked Hrs"), "fieldname": "worked_hours", "fieldtype": "Data", "width": 95},
+		{"label": _("Short/Extra Hrs"), "fieldname": "shortfall_hours", "fieldtype": "Data", "width": 110},
+		{"label": _("Hours Status"), "fieldname": "hours_status", "fieldtype": "Data", "width": 110},
 		{"label": _("Late (min)"), "fieldname": "late_minutes", "fieldtype": "Int", "width": 90},
 		{"label": _("Grade"), "fieldname": "late_grade", "fieldtype": "Data", "width": 90},
 		{"label": _("OT (min)"), "fieldname": "overtime_minutes", "fieldtype": "Int", "width": 85},
@@ -110,6 +159,8 @@ def execute(filters=None):
 		{"value": len(data), "label": _("Employees"), "datatype": "Int"},
 		{"value": sum(1 for d in data if d["status"] == "Late"), "label": _("Late"), "datatype": "Int", "indicator": "orange"},
 		{"value": sum(1 for d in data if d["status"] == "Covered by Overtime"), "label": _("Waived by OT"), "datatype": "Int", "indicator": "blue"},
+		{"value": sum(1 for d in data if d.get("hours_status") == "Complete"), "label": _("Hours Complete"), "datatype": "Int", "indicator": "green"},
+		{"value": sum(1 for d in data if d.get("hours_status") == "Short"), "label": _("Hours Short"), "datatype": "Int", "indicator": "red"},
 		{"value": totals["net_overtime_minutes"], "label": _("Net OT (min)"), "datatype": "Int", "indicator": "green"},
 	]
 

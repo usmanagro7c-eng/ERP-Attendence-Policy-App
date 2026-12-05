@@ -63,6 +63,33 @@ def format_hhmm(value):
 	return t.strftime("%H:%M")
 
 
+def minutes_to_hhmm(minutes):
+	if minutes is None:
+		return ""
+	minutes = int(minutes)
+	sign = "-" if minutes < 0 else ""
+	m = abs(minutes)
+	return f"{sign}{m // 60:02d}:{m % 60:02d}"
+
+
+def compute_required_minutes(in_time, out_time):
+	a = truncate_to_minute(in_time)
+	b = truncate_to_minute(out_time)
+	if not a or not b:
+		return None
+	diff = (b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)
+	return diff if diff >= 0 else None
+
+
+def compute_worked_minutes(arrival_time, exit_time):
+	a = truncate_to_minute(arrival_time)
+	b = truncate_to_minute(exit_time)
+	if not a or not b:
+		return None
+	diff = (b.hour * 60 + b.minute) - (a.hour * 60 + a.minute)
+	return diff if diff >= 0 else None
+
+
 def get_exempt_employees(s=None):
 	"""Returns set of employee docnames exempted from attendance policy rules."""
 	if not s:

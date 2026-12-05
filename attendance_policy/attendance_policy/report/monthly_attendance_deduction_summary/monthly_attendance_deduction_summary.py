@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt, get_first_day, get_last_day, getdate, now_datetime, today
 
-from attendance_policy.tasks import get_exempt_employees, settings
+from attendance_policy.tasks import get_exempt_employees, minutes_to_hhmm, settings
 
 
 def execute(filters=None):
@@ -10,20 +10,30 @@ def execute(filters=None):
 	result = collect(filters)
 	columns = get_columns()
 	chart = get_chart(result["rows"])
+	data_rows = [r for r in result["rows"] if not r.get("is_total")]
+	total_row = next((r for r in result["rows"] if r.get("is_total")), {})
 	summary = [
-		{"value": len(result["rows"]), "label": _("Employees"), "datatype": "Int"},
-		{"value": sum(int(r.get("late_days_total") or 0) for r in result["rows"]), "label": _("Late Days"), "datatype": "Int", "indicator": "orange"},
-		{"value": sum(int(r.get("waived_by_overtime_days") or 0) for r in result["rows"]), "label": _("Waived by OT"), "datatype": "Int", "indicator": "blue"},
-		{"value": round(sum(flt(r.get("net_overtime_hours") or 0) for r in result["rows"]), 2), "label": _("Net OT Hours"), "datatype": "Float", "indicator": "green"},
+		{"value": len(data_rows), "label": _("Employees"), "datatype": "Int"},
+		{"value": sum(int(r.get("late_days_total") or 0) for r in data_rows), "label": _("Late Days"), "datatype": "Int", "indicator": "orange"},
+		{"value": sum(int(r.get("waived_by_overtime_days") or 0) for r in data_rows), "label": _("Waived by OT"), "datatype": "Int", "indicator": "blue"},
+		{"value": sum(1 for r in data_rows if r.get("hours_status") == "Short"), "label": _("Hours Short"), "datatype": "Int", "indicator": "red"},
+		{"value": total_row.get("hours_completion_pct") or 0, "label": _("Hours %"), "datatype": "Percent", "indicator": "green"},
+		{"value": round(sum(flt(r.get("net_overtime_hours") or 0) for r in data_rows), 2), "label": _("Net OT Hours"), "datatype": "Float", "indicator": "blue"},
 	]
 	return columns, result["rows"], None, chart, summary
 
 
 def collect(filters):
 	filters = frappe._dict(filters or {})
-	month = getdate(filters.get("month") or filters.get("from_date") or today())
-	from_date = get_first_day(month)
-	to_date = get_last_day(month)
+	period_type = (filters.get("period_type") or "Month").strip()
+	if period_type == "Year":
+		year = int(filters.get("year") or getdate(filters.get("month") or today()).year)
+		from_date = getdate(f"{year}-01-01")
+		to_date = getdate(f"{year}-12-31")
+	else:
+		month = getdate(filters.get("month") or filters.get("from_date") or today())
+		from_date = get_first_day(month)
+		to_date = get_last_day(month)
 	s = settings()
 	exempt = get_exempt_employees(s)
 
@@ -63,7 +73,21 @@ def collect(filters):
 			sum(case when l.attendance_status = 'Late' then 1 else 0 end) as late_days_total,
 			sum(case when l.attendance_status = 'Covered by Overtime' then 1 else 0 end) as waived_by_overtime_days,
 			sum(case when l.attendance_status = 'Late' then coalesce(l.late_minutes,0) else 0 end) as total_late_minutes,
-			sum(coalesce(l.net_overtime_minutes,0)) as net_overtime_minutes
+			sum(coalesce(l.net_overtime_minutes,0)) as net_overtime_minutes,
+			sum(case
+				when l.attendance_status in ('On Time','Late','Covered by Overtime','Absent')
+					and l.in_time_used is not null and l.out_time_used is not null
+				then greatest(time_to_sec(timediff(l.out_time_used, l.in_time_used)) / 60, 0)
+				else 0 end) as required_minutes,
+			sum(case
+				when l.attendance_status in ('On Time','Late','Covered by Overtime','Absent')
+					and l.arrival_time is not null and l.exit_time is not null
+				then greatest(time_to_sec(timediff(l.exit_time, l.arrival_time)) / 60, 0)
+				else 0 end) as worked_minutes,
+			sum(case
+				when l.attendance_status in ('On Time','Late','Covered by Overtime')
+					and l.arrival_time is not null and l.exit_time is null
+				then 1 else 0 end) as missing_out_days
 		from `tabLate Arrival Log` l
 		left join `tabEmployee` e on e.name = l.employee
 		where {where}
@@ -93,6 +117,18 @@ def collect(filters):
 	out = []
 	for r in rows:
 		d = ded_map.get(r.employee, {})
+		required_minutes = int(round(flt(r.get("required_minutes") or 0)))
+		worked_minutes = int(round(flt(r.get("worked_minutes") or 0)))
+		shortfall_minutes = required_minutes - worked_minutes
+		completion = flt((worked_minutes / required_minutes) * 100, 2) if required_minutes > 0 else 0
+		if required_minutes <= 0:
+			hours_status = ""
+		elif int(r.get("missing_out_days") or 0) > 0 and worked_minutes < required_minutes:
+			hours_status = "Missing OUT"
+		elif worked_minutes >= required_minutes:
+			hours_status = "Complete"
+		else:
+			hours_status = "Short"
 		out.append({
 			"employee": r.employee,
 			"employee_name": r.employee_name,
@@ -112,10 +148,20 @@ def collect(filters):
 			"salary_amount_deducted": flt(d.get("salary_amount_deducted") or 0, 2),
 			"net_overtime_hours": flt((r.net_overtime_minutes or 0) / 60.0, 2),
 			"net_overtime_minutes": int(r.net_overtime_minutes or 0),
+			"required_hours": minutes_to_hhmm(required_minutes),
+			"worked_hours": minutes_to_hhmm(worked_minutes),
+			"shortfall_hours": minutes_to_hhmm(shortfall_minutes),
+			"hours_completion_pct": completion,
+			"hours_status": hours_status,
+			"missing_out_days": int(r.get("missing_out_days") or 0),
 		})
 
 	# totals row
 	if out:
+		total_required = sum(int(round(flt(r.get("required_minutes") or 0))) for r in rows)
+		total_worked = sum(int(round(flt(r.get("worked_minutes") or 0))) for r in rows)
+		total_shortfall = total_required - total_worked
+		total_completion = flt((total_worked / total_required) * 100, 2) if total_required > 0 else 0
 		out.append({
 			"employee": "",
 			"employee_name": "TOTAL",
@@ -135,6 +181,12 @@ def collect(filters):
 			"salary_amount_deducted": flt(sum(r["salary_amount_deducted"] for r in out), 2),
 			"net_overtime_hours": flt(sum(r["net_overtime_hours"] for r in out), 2),
 			"net_overtime_minutes": sum(r["net_overtime_minutes"] for r in out),
+			"required_hours": minutes_to_hhmm(total_required),
+			"worked_hours": minutes_to_hhmm(total_worked),
+			"shortfall_hours": minutes_to_hhmm(total_shortfall),
+			"hours_completion_pct": total_completion,
+			"hours_status": "Complete" if total_required > 0 and total_worked >= total_required else ("Short" if total_required > 0 else ""),
+			"missing_out_days": sum(int(r.get("missing_out_days") or 0) for r in out),
 			"is_total": 1,
 		})
 
@@ -156,6 +208,12 @@ def get_columns():
 		{"label": _("Late Days"), "fieldname": "late_days_total", "fieldtype": "Int", "width": 85},
 		{"label": _("Waived by OT"), "fieldname": "waived_by_overtime_days", "fieldtype": "Int", "width": 100},
 		{"label": _("Late Minutes"), "fieldname": "total_late_minutes", "fieldtype": "Int", "width": 100},
+		{"label": _("Required Hrs"), "fieldname": "required_hours", "fieldtype": "Data", "width": 100},
+		{"label": _("Worked Hrs"), "fieldname": "worked_hours", "fieldtype": "Data", "width": 100},
+		{"label": _("Short/Extra Hrs"), "fieldname": "shortfall_hours", "fieldtype": "Data", "width": 110},
+		{"label": _("Hours %"), "fieldname": "hours_completion_pct", "fieldtype": "Percent", "width": 85},
+		{"label": _("Hours Status"), "fieldname": "hours_status", "fieldtype": "Data", "width": 100},
+		{"label": _("Missing OUT Days"), "fieldname": "missing_out_days", "fieldtype": "Int", "width": 110},
 		{"label": _("Leave Deducted"), "fieldname": "leave_days_deducted", "fieldtype": "Float", "precision": 2, "width": 110},
 		{"label": _("Salary Deducted (Days)"), "fieldname": "salary_days_deducted", "fieldtype": "Float", "precision": 2, "width": 140},
 		{"label": _("Salary Amount"), "fieldname": "salary_amount_deducted", "fieldtype": "Currency", "width": 120},
@@ -187,9 +245,9 @@ def get_chart(rows):
 
 
 @frappe.whitelist()
-def download_excel(month=None, company=None, department=None):
+def download_excel(month=None, company=None, department=None, period_type=None, year=None):
 	frappe.only_for(["HR Manager", "HR User", "System Manager"])
-	result = collect(frappe._dict(month=month, company=company, department=department))
+	result = collect(frappe._dict(month=month, company=company, department=department, period_type=period_type, year=year))
 	from io import BytesIO
 	from openpyxl import Workbook
 	from openpyxl.styles import Alignment, Font, PatternFill
@@ -224,7 +282,7 @@ def download_excel(month=None, company=None, department=None):
 	meta = wb.create_sheet("Meta")
 	meta.append(["Field", "Value"])
 	meta_rows = [
-		["Report", "Monthly Attendance & Deduction Summary"],
+		["Report", "Monthly Attendance Deduction Summary"],
 		["Period", f"{result['from_date']} to {result['to_date']}"],
 		["Company", result.get("company") or "All"],
 		["Department", result.get("department") or "All"],
@@ -238,14 +296,14 @@ def download_excel(month=None, company=None, department=None):
 	wb.save(buf)
 	from frappe.utils.file_manager import save_file
 	fname = f"Monthly_Attendance_Deduction_Summary_{getdate(result['from_date']).strftime('%Y_%m')}.xlsx"
-	file_doc = save_file(fname, buf.getvalue(), "Report", "Monthly Attendance & Deduction Summary", is_private=1)
+	file_doc = save_file(fname, buf.getvalue(), "Report", "Monthly Attendance Deduction Summary", is_private=1)
 	return file_doc.file_url
 
 
 @frappe.whitelist()
-def download_pdf(month=None, company=None, department=None):
+def download_pdf(month=None, company=None, department=None, period_type=None, year=None):
 	frappe.only_for(["HR Manager", "HR User", "System Manager"])
-	result = collect(frappe._dict(month=month, company=company, department=department))
+	result = collect(frappe._dict(month=month, company=company, department=department, period_type=period_type, year=year))
 	columns = get_columns()
 	rows = result["rows"]
 	company_name = frappe.db.get_value("Company", result.get("company"), "company_name") if result.get("company") else (result.get("company") or "All Companies")
@@ -266,5 +324,6 @@ def download_pdf(month=None, company=None, department=None):
 	from frappe.utils.file_manager import save_file
 	pdf_content = get_pdf(html)
 	fname = f"Monthly_Attendance_Deduction_Summary_{getdate(result['from_date']).strftime('%Y_%m')}.pdf"
-	file_doc = save_file(fname, pdf_content, "Report", "Monthly Attendance & Deduction Summary", is_private=1)
+	file_doc = save_file(fname, pdf_content, "Report", "Monthly Attendance Deduction Summary", is_private=1)
 	return file_doc.file_url
+
