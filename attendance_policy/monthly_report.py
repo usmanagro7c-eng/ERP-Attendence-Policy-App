@@ -351,7 +351,7 @@ def collect_monthly_report(company, start, end):
                 "first_checkin": format_hhmm(l.arrival_time),
                 "last_checkout": format_hhmm(l.exit_time),
                 "late_minutes": cint(l.late_minutes or 0),
-                "grade": l.grade or "",
+                "grade": "" if l.attendance_status == "Covered by Overtime" else (l.grade or ""),
                 "deduction_fraction": flt(l.deduction_days or 0),
                 "covered_by_overtime": "Yes" if l.attendance_status == "Covered by Overtime" else "No",
                 "settlement": settled,
