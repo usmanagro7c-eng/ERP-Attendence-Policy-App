@@ -1,4 +1,4 @@
-﻿frappe.listview_settings["Late Arrival Log"] = {
+frappe.listview_settings["Late Arrival Log"] = {
 	add_fields: ["grade", "status", "attendance_status", "deduction_days", "arrival_time", "employee_name", "attendance_date", "net_overtime_minutes"],
 	get_indicator: function (doc) {
 		const s = doc.attendance_status || (doc.grade ? "Late" : "On Time");
@@ -19,7 +19,7 @@
 		grade: function (val, df, doc) {
 			if (!val) return "";
 			if (doc && doc.attendance_status === "Covered by Overtime") {
-				return `<span class="text-muted" style="font-size:11px;">Waived by OT</span>`;
+				return "";
 			}
 			let color_map = {
 				"Grade 1": "color: #b45309; background-color: #fef3c7; border: 1px solid #fde68a;",
