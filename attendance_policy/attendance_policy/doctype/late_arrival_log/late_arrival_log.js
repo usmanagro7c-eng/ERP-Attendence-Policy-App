@@ -1,6 +1,9 @@
 frappe.ui.form.on("Late Arrival Log", {
 	refresh: function (frm) {
 		render_summary_banner(frm);
+		const covered = frm.doc.attendance_status === "Covered by Overtime";
+		frm.toggle_display("grade", !covered);
+		frm.toggle_display("deduction_days", !covered || flt(frm.doc.deduction_days) > 0);
 
 		if (frm.doc.deduction_entry) {
 			frm.add_custom_button(__("View Deduction Entry"), function () {

@@ -80,7 +80,7 @@ def execute(filters=None):
 			"out_time": format_hhmm(r.get("out_time_used")),
 			"exit_time": format_hhmm(r.get("exit_time")),
 			"late_minutes": int(r.get("late_minutes") or 0),
-			"late_grade": r.get("grade") or "",
+			"late_grade": "" if status == "Covered by Overtime" else (r.get("grade") or ""),
 			"overtime_minutes": int(r.get("overtime_minutes") or 0),
 			"overtime_offset_minutes": int(r.get("overtime_offset_minutes") or 0),
 			"net_overtime_minutes": int(r.get("net_overtime_minutes") or 0),

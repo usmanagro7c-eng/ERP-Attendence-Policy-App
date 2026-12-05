@@ -16,8 +16,11 @@ frappe.listview_settings["Late Arrival Log"] = {
 		return [__(s), "gray", ""];
 	},
 	formatters: {
-		grade: function (val) {
+		grade: function (val, df, doc) {
 			if (!val) return "";
+			if (doc && doc.attendance_status === "Covered by Overtime") {
+				return `<span class="text-muted" style="font-size:11px;">Waived by OT</span>`;
+			}
 			let color_map = {
 				"Grade 1": "color: #b45309; background-color: #fef3c7; border: 1px solid #fde68a;",
 				"Grade 2": "color: #c2410c; background-color: #ffedd5; border: 1px solid #fed7aa;",
