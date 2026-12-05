@@ -10,40 +10,162 @@
  "sort_order": "DESC",
  "fields": [
   {
+   "fieldname": "sb_actions",
+   "fieldtype": "Section Break",
+   "label": "Quick Actions"
+  },
+  {
+   "fieldname": "actions_html",
+   "fieldtype": "HTML",
+   "label": "Actions",
+   "options": "<div class='text-muted small'>Use the buttons at the top: Dry Run Month-End, Run Month-End, Generate Monthly Report.</div>"
+  },
+  {
+   "fieldname": "tab_general",
+   "fieldtype": "Tab Break",
+   "label": "General"
+  },
+  {
    "fieldname": "company",
    "fieldtype": "Link",
    "label": "Company",
-   "options": "Company"
+   "options": "Company",
+   "description": "Leave empty to use the default company."
   },
   {
-   "collapsible": 1,
-   "fieldname": "s1",
-   "fieldtype": "Section Break",
-   "label": "Shift & Timing Thresholds"
+   "fieldname": "office_in_time",
+   "fieldtype": "Time",
+   "label": "Office IN Time",
+   "default": "09:00:00",
+   "description": "Default office start time for employees (used when no employee timing row is set)."
+  },
+  {
+   "fieldname": "office_out_time",
+   "fieldtype": "Time",
+   "label": "Office OUT Time",
+   "default": "18:00:00",
+   "description": "Default office end time for employees (used when no employee timing row is set)."
+  },
+  {
+   "fieldname": "default_overtime_allowed",
+   "fieldtype": "Check",
+   "label": "Overtime Allowed (Default)",
+   "default": "0",
+   "description": "Default for employees without an Employee Timings row."
+  },
+  {
+   "fieldname": "default_overtime_until",
+   "fieldtype": "Time",
+   "label": "Overtime Until (Default)",
+   "depends_on": "eval:doc.default_overtime_allowed",
+   "description": "Overtime counted only up to this time."
+  },
+  {
+   "fieldname": "cb_g1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "enable_realtime_grading",
+   "fieldtype": "Check",
+   "label": "Grade check-ins in real time",
+   "default": "1",
+   "description": "Create/update the daily attendance log when a check-in is saved."
+  },
+  {
+   "fieldname": "include_skip_auto_attendance_checkins",
+   "fieldtype": "Check",
+   "label": "Include biometric/device check-ins (Skip Auto Attendance)",
+   "default": "1",
+   "description": "Turn off only if you want to ignore device check-ins marked Skip Auto Attendance."
+  },
+  {
+   "fieldname": "tab_timings",
+   "fieldtype": "Tab Break",
+   "label": "Employee Timings"
+  },
+  {
+   "fieldname": "timings_help",
+   "fieldtype": "HTML",
+   "options": "<p class='text-muted'>Add one row per employee only when their timing is different. Employees without a row use the Office IN/OUT Time from General settings.</p>"
+  },
+  {
+   "fieldname": "employee_timings",
+   "fieldtype": "Table",
+   "label": "Employee Timings",
+   "options": "Attendance Policy Employee Timing"
+  },
+  {
+   "fieldname": "tab_late_rules",
+   "fieldtype": "Tab Break",
+   "label": "Late Rules"
+  },
+  {
+   "fieldname": "late_rules_help",
+   "fieldtype": "HTML",
+   "options": "<p class='text-muted'>Late deduction is calculated from the Late Start time and grade cutoffs below. Office IN/OUT is separate.</p>"
   },
   {
    "fieldname": "arrival_cutoff",
    "fieldtype": "Time",
-   "label": "Arrival cutoff",
-   "default": "09:00:00"
+   "label": "Late Starts After (Deduction IN Time)",
+   "default": "09:00:00",
+   "description": "Employee is late if first check-in is after this time. Keep same as Office IN Time unless you give grace time."
   },
   {
    "fieldname": "grade1_end",
    "fieldtype": "Time",
-   "label": "Grade 1 ends at",
+   "label": "Grade 1 Late Until",
    "default": "10:00:00"
   },
   {
    "fieldname": "grade2_end",
    "fieldtype": "Time",
-   "label": "Grade 2 ends at",
+   "label": "Grade 2 Late Until",
    "default": "11:00:00"
   },
   {
    "fieldname": "second_half_cutoff",
    "fieldtype": "Time",
-   "label": "Full-day leave if arrival at/after",
+   "label": "Full Day Late From",
    "default": "13:30:00"
+  },
+  {
+   "fieldname": "cb_l1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "grade1_deduction",
+   "fieldtype": "Float",
+   "label": "Grade 1 Deduction (day fraction)",
+   "default": "0.166667",
+   "precision": "6"
+  },
+  {
+   "fieldname": "grade2_deduction",
+   "fieldtype": "Float",
+   "label": "Grade 2 Deduction (day fraction)",
+   "default": "0.333333",
+   "precision": "6"
+  },
+  {
+   "fieldname": "grade3_deduction",
+   "fieldtype": "Float",
+   "label": "Grade 3 Deduction (day fraction)",
+   "default": "0.5",
+   "precision": "6"
+  },
+  {
+   "fieldname": "full_day_deduction",
+   "fieldtype": "Float",
+   "label": "Full Day Deduction (day fraction)",
+   "default": "1",
+   "precision": "6"
+  },
+  {
+   "fieldname": "sb_late_adv",
+   "fieldtype": "Section Break",
+   "label": "Advanced",
+   "collapsible": 1
   },
   {
    "fieldname": "skip_morning_late_if_half_day_leave",
@@ -52,81 +174,9 @@
    "default": "1"
   },
   {
-   "fieldname": "include_skip_auto_attendance_checkins",
-   "fieldtype": "Check",
-   "label": "Include Check-ins with Skip Auto Attendance (Biometric Devices)",
-   "default": "1",
-   "description": "Allow processing check-ins created by biometric sync apps (like zkteco_sync) that have skip_auto_attendance enabled"
-   },
-   {
-    "fieldname": "enable_realtime_grading",
-    "fieldtype": "Check",
-    "label": "Enable Real-Time Late Grading on Check-in",
-    "default": "1",
-    "description": "Instantly grade late arrivals and create Late Arrival Logs when Employee Checkin is created"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "s2",
-   "fieldtype": "Section Break",
-   "label": "Late Penalty Rates (Fraction of Day)"
-  },
-  {
-   "fieldname": "grade1_deduction",
-   "fieldtype": "Float",
-   "label": "Grade 1",
-   "default": "0.166667",
-   "precision": "6"
-  },
-  {
-   "fieldname": "grade2_deduction",
-   "fieldtype": "Float",
-   "label": "Grade 2",
-   "default": "0.333333",
-   "precision": "6"
-  },
-  {
-   "fieldname": "grade3_deduction",
-   "fieldtype": "Float",
-   "label": "Grade 3",
-   "default": "0.5",
-   "precision": "6"
-  },
-  {
-   "fieldname": "full_day_deduction",
-   "fieldtype": "Float",
-   "label": "After second-half cutoff",
-   "default": "1"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "s3",
-   "fieldtype": "Section Break",
-   "label": "Reports & Automated Alerts"
-  },
-  {
-   "fieldname": "habitual_threshold",
-   "fieldtype": "Int",
-   "label": "Habitual late-comer: late count in month >=",
-   "default": "3"
-  },
-  {
-   "fieldname": "report_recipients",
-   "fieldtype": "Small Text",
-   "label": "Daily report recipients",
-   "description": "Comma or new-line separated emails"
-  },
-  {
-   "fieldname": "enable_hr_notification",
-   "fieldtype": "Check",
-   "label": "Send in-app notification to HR Managers",
-   "default": "1"
-  },
-  {
-   "collapsible": 1,
-   "fieldname": "s4",
-   "fieldtype": "Section Break",
-   "label": "Leave Balance & Adjacent Holidays"
+   "fieldname": "tab_leave_rules",
+   "fieldtype": "Tab Break",
+   "label": "Leave Rules"
   },
   {
    "fieldname": "casual_leave_type",
@@ -147,15 +197,19 @@
    "default": "3"
   },
   {
+   "fieldname": "cb_lr1",
+   "fieldtype": "Column Break"
+  },
+  {
    "fieldname": "count_adjacent_holidays",
    "fieldtype": "Check",
-   "label": "Count adjacent holidays/Sundays as leave if Reason is empty",
+   "label": "Count adjacent Sundays/holidays as leave when reason is empty",
    "default": "1"
   },
   {
    "fieldname": "adjacent_holidays_in_3day_cap",
    "fieldtype": "Check",
-   "label": "Include counted adjacent holidays in 3-consecutive-day cap",
+   "label": "Include counted adjacent holidays in 3-day limit",
    "default": "0"
   },
   {
@@ -165,10 +219,9 @@
    "default": "10"
   },
   {
-   "collapsible": 1,
-   "fieldname": "s5",
-   "fieldtype": "Section Break",
-   "label": "Month-End & Payroll Deductions"
+   "fieldname": "tab_month_end",
+   "fieldtype": "Tab Break",
+   "label": "Month-End & Salary"
   },
   {
    "fieldname": "deduct_from_leave_first",
@@ -179,26 +232,48 @@
   {
    "fieldname": "salary_component",
    "fieldtype": "Link",
-   "label": "Salary Component",
+   "label": "Salary Deduction Component",
    "options": "Salary Component",
    "default": "Late Arrival Deduction"
   },
   {
    "fieldname": "salary_days_divisor",
    "fieldtype": "Int",
-   "label": "Days in month for per-day salary",
+   "label": "Days in month for salary calculation",
    "default": "30"
+  },
+  {
+   "fieldname": "cb_me1",
+   "fieldtype": "Column Break"
   },
   {
    "fieldname": "warn_salary_slip_pending_late",
    "fieldtype": "Check",
-   "label": "Warn on Salary Slip if unprocessed pending late logs exist",
+   "label": "Warn on Salary Slip if pending late logs exist",
    "default": "1"
+  },
+  {
+   "fieldname": "auto_generate_monthly_report",
+   "fieldtype": "Check",
+   "label": "Auto-generate Monthly Attendance Report on month end",
+   "default": "1"
+  },
+  {
+   "fieldname": "generate_individual_employee_pdf",
+   "fieldtype": "Check",
+   "label": "Generate individual employee statement PDF (slow)",
+   "default": "0"
+  },
+  {
+   "fieldname": "sb_je",
+   "fieldtype": "Section Break",
+   "label": "Advanced (Journal Entry)",
+   "collapsible": 1
   },
   {
    "fieldname": "create_journal_entry",
    "fieldtype": "Check",
-   "label": "Also create Journal Entry (usually OFF; payroll already books deductions)"
+   "label": "Also create Journal Entry (usually OFF)"
   },
   {
    "fieldname": "je_debit_account",
@@ -215,55 +290,114 @@
    "depends_on": "create_journal_entry"
   },
   {
-   "collapsible": 1,
-   "fieldname": "section_exemptions",
-   "fieldtype": "Section Break",
-   "label": "Exempted Employees"
+   "fieldname": "tab_reports",
+   "fieldtype": "Tab Break",
+   "label": "Reports & Email"
+  },
+  {
+   "fieldname": "habitual_threshold",
+   "fieldtype": "Int",
+   "label": "Habitual late-comer threshold (late count in month)",
+   "default": "3"
+  },
+  {
+   "fieldname": "report_recipients",
+   "fieldtype": "Small Text",
+   "label": "Report recipients (emails)",
+   "description": "Comma or new line separated emails. Used for daily and monthly reports."
+  },
+  {
+   "fieldname": "cb_rep1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "enable_hr_notification",
+   "fieldtype": "Check",
+   "label": "Send in-app notification to HR Managers",
+   "default": "1"
+  },
+  {
+   "fieldname": "tab_exemptions",
+   "fieldtype": "Tab Break",
+   "label": "Exemptions"
+  },
+  {
+   "fieldname": "exempt_help",
+   "fieldtype": "HTML",
+   "options": "<p class='text-muted'>Exempt employees are skipped from late grading and month-end deductions.</p>"
   },
   {
    "fieldname": "exempt_employees",
    "fieldtype": "Table",
    "label": "Exempt Employees",
-   "options": "Attendance Policy Exempt Employee",
-   "description": "Employees listed here will be exempted from late arrival grading, deductions, and absence tracking."
+   "options": "Attendance Policy Exempt Employee"
+  },
+  {
+   "fieldname": "default_out_time",
+   "fieldtype": "Time",
+   "label": "Default Out Time (Legacy)",
+   "default": "18:00:00",
+   "hidden": 1,
+   "read_only": 1
   }
  ],
  "field_order": [
+  "sb_actions",
+  "actions_html",
+  "tab_general",
   "company",
-  "s1",
+  "office_in_time",
+  "office_out_time",
+  "default_overtime_allowed",
+  "default_overtime_until",
+  "cb_g1",
+  "enable_realtime_grading",
+  "include_skip_auto_attendance_checkins",
+  "tab_timings",
+  "timings_help",
+  "employee_timings",
+  "tab_late_rules",
+  "late_rules_help",
   "arrival_cutoff",
   "grade1_end",
   "grade2_end",
   "second_half_cutoff",
-  "skip_morning_late_if_half_day_leave",
-  "include_skip_auto_attendance_checkins",
-   "enable_realtime_grading",
-  "s2",
+  "cb_l1",
   "grade1_deduction",
   "grade2_deduction",
   "grade3_deduction",
   "full_day_deduction",
-  "s3",
-  "habitual_threshold",
-  "report_recipients",
-  "enable_hr_notification",
-  "s4",
+  "sb_late_adv",
+  "skip_morning_late_if_half_day_leave",
+  "tab_leave_rules",
   "casual_leave_type",
   "annual_leave_type",
   "max_consecutive_casual",
+  "cb_lr1",
   "count_adjacent_holidays",
   "adjacent_holidays_in_3day_cap",
   "max_encashable_days",
-  "s5",
+  "tab_month_end",
   "deduct_from_leave_first",
   "salary_component",
   "salary_days_divisor",
+  "cb_me1",
   "warn_salary_slip_pending_late",
+  "auto_generate_monthly_report",
+  "generate_individual_employee_pdf",
+  "sb_je",
   "create_journal_entry",
   "je_debit_account",
   "je_credit_account",
-  "section_exemptions",
-  "exempt_employees"
+  "tab_reports",
+  "habitual_threshold",
+  "report_recipients",
+  "cb_rep1",
+  "enable_hr_notification",
+  "tab_exemptions",
+  "exempt_help",
+  "exempt_employees",
+  "default_out_time"
  ],
  "permissions": [
   {

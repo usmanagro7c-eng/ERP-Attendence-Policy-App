@@ -28,7 +28,40 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Late",false]]',
+		},
+		{
+			"doctype": "Number Card",
+			"name": "On Time Today",
+			"label": "On Time Today",
+			"type": "Document Type",
+			"document_type": "Late Arrival Log",
+			"function": "Count",
+			"is_public": 1,
+			"module": "Attendance Policy",
+			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","On Time",false]]',
+		},
+		{
+			"doctype": "Number Card",
+			"name": "Absent Today",
+			"label": "Absent Today",
+			"type": "Document Type",
+			"document_type": "Late Arrival Log",
+			"function": "Count",
+			"is_public": 1,
+			"module": "Attendance Policy",
+			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Absent",false]]',
+		},
+		{
+			"doctype": "Number Card",
+			"name": "Covered by Overtime Today",
+			"label": "Covered by Overtime Today",
+			"type": "Document Type",
+			"document_type": "Late Arrival Log",
+			"function": "Count",
+			"is_public": 1,
+			"module": "Attendance Policy",
+			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Covered by Overtime",false]]',
 		},
 		{
 			"doctype": "Number Card",
@@ -39,7 +72,7 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","this month",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","this month",false],["Late Arrival Log","attendance_status","=","Late",false]]',
 		},
 		{
 			"doctype": "Number Card",
@@ -50,13 +83,29 @@ def make_number_cards():
 			"is_public": 1,
 			"module": "Attendance Policy",
 		},
+		{
+			"doctype": "Number Card",
+			"name": "Net Overtime Hours This Month",
+			"label": "Net Overtime Hours This Month",
+			"type": "Custom",
+			"method": "attendance_policy.tasks.get_net_overtime_hours_this_month",
+			"is_public": 1,
+			"module": "Attendance Policy",
+		},
 	]
 	for c in cards:
 		try:
 			if not frappe.db.exists("Number Card", c["name"]):
 				frappe.get_doc(c).insert(ignore_permissions=True)
+			else:
+				doc = frappe.get_doc("Number Card", c["name"])
+				# update key fields so existing cards stay current
+				for k in ("filters_json","method","type","document_type","function","label"):
+					if k in c:
+						doc.set(k, c[k])
+				doc.save(ignore_permissions=True)
 		except Exception:
-			frappe.log_error(title=f"Number card create failed: {c['name']}")
+			frappe.log_error(title=f"Number card create/update failed: {c['name']}")
 
 
 def make_dashboard():
@@ -73,6 +122,14 @@ def make_dashboard():
 			"group_by_type": "Count",
 			"group_by_based_on": "grade",
 			"type": "Bar",
+			"filters_json": "[]",
+		}),
+		("Grade Distribution This Month", {
+			"chart_type": "Group By",
+			"group_by_type": "Count",
+			"group_by_based_on": "grade",
+			"type": "Donut",
+			"filters_json": "[[\"Late Arrival Log\",\"attendance_date\",\"Timespan\",\"this month\",false],[\"Late Arrival Log\",\"attendance_status\",\"=\",\"Late\",false]]",
 		}),
 		("Late Arrivals by Employee", {
 			"chart_type": "Group By",
@@ -88,6 +145,7 @@ def make_dashboard():
 			"time_interval": "Daily",
 			"timespan": "Last Month",
 			"type": "Line",
+			"filters_json": "[[\"Late Arrival Log\",\"attendance_status\",\"=\",\"Late\",false]]",
 		}),
 	]
 	names = []

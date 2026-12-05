@@ -363,11 +363,13 @@ def collect(filters):
 	for emp, payload in employee_rows.items():
 		info = payload["info"]
 		ls = payload["logs"]
-		g1 = sum(1 for l in ls if l.get("grade") == "Grade 1")
-		g2 = sum(1 for l in ls if l.get("grade") == "Grade 2")
-		g3 = sum(1 for l in ls if l.get("grade") == "Grade 3")
-		total = len(ls)
-		days = flt(sum(flt(l.get("deduction_days")) for l in ls), 4)
+		counted = [l for l in ls if (l.get("attendance_status") or "") != "Covered by Overtime"]
+		waived_count = sum(1 for l in ls if (l.get("attendance_status") or "") == "Covered by Overtime")
+		g1 = sum(1 for l in counted if l.get("grade") == "Grade 1")
+		g2 = sum(1 for l in counted if l.get("grade") == "Grade 2")
+		g3 = sum(1 for l in counted if l.get("grade") == "Grade 3")
+		total = len(counted)
+		days = flt(sum(flt(l.get("deduction_days")) for l in counted), 4)
 		off_dates = off_by_emp.get(emp, [])
 		off_days = len(off_dates)
 		off_dates_str = ", ".join(d.strftime("%d %b") for d in off_dates)
@@ -423,6 +425,7 @@ def collect(filters):
 				"dates": dates,
 				"off_days": off_days,
 				"off_dates": off_dates_str,
+			"waived_by_overtime": waived_count,
 			}
 		)
 

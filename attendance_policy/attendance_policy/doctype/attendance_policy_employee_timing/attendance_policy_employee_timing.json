@@ -1,0 +1,74 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "in_time",
+  "out_time",
+  "overtime_allowed",
+  "overtime_until"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "in_time",
+   "fieldtype": "Time",
+   "in_list_view": 1,
+   "label": "In Time",
+   "reqd": 1
+  },
+  {
+   "fieldname": "out_time",
+   "fieldtype": "Time",
+   "in_list_view": 1,
+   "label": "Out Time",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "overtime_allowed",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Overtime Allowed"
+  },
+  {
+   "depends_on": "eval:doc.overtime_allowed",
+   "fieldname": "overtime_until",
+   "fieldtype": "Time",
+   "in_list_view": 1,
+   "label": "Overtime Until",
+   "mandatory_depends_on": "eval:doc.overtime_allowed"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-04 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Attendance Policy",
+ "name": "Attendance Policy Employee Timing",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

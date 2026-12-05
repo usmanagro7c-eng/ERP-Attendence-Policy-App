@@ -31,5 +31,7 @@ scheduler_events = {
 		"0 21 * * *": ["attendance_policy.tasks.daily_job"],
 		# runs every night, acts only on the last day of the month
 		"30 23 * * *": ["attendance_policy.tasks.month_end_job"],
+		# monthly report generation after month-end deduction (last day only; job self-checks)
+		"45 23 * * *": ["attendance_policy.monthly_report.scheduled_monthly_report_job"],
 	}
 }

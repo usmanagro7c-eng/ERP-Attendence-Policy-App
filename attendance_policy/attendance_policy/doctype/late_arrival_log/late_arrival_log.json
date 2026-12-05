@@ -72,7 +72,7 @@
   {
    "fieldname": "status",
    "fieldtype": "Select",
-   "label": "Status",
+   "label": "Processing Status",
    "options": "Pending\nProcessed",
    "default": "Pending",
    "in_standard_filter": 1
@@ -83,6 +83,49 @@
    "label": "Deduction Entry",
    "options": "Late Deduction Entry",
    "read_only": 1
+  },
+  {
+   "fieldname": "in_time_used",
+   "fieldtype": "Time",
+   "label": "In Time Used"
+  },
+  {
+   "fieldname": "out_time_used",
+   "fieldtype": "Time",
+   "label": "Out Time Used"
+  },
+  {
+   "fieldname": "late_minutes",
+   "fieldtype": "Int",
+   "label": "Late Minutes",
+   "default": "0",
+   "in_list_view": 0
+  },
+  {
+   "fieldname": "overtime_minutes",
+   "fieldtype": "Int",
+   "label": "Overtime Minutes",
+   "default": "0"
+  },
+  {
+   "fieldname": "overtime_offset_minutes",
+   "fieldtype": "Int",
+   "label": "OT Offset Minutes",
+   "default": "0"
+  },
+  {
+   "fieldname": "net_overtime_minutes",
+   "fieldtype": "Int",
+   "label": "Net Overtime Minutes",
+   "default": "0"
+  },
+  {
+   "fieldname": "attendance_status",
+   "fieldtype": "Select",
+   "label": "Attendance Status",
+   "options": "On Time\nLate\nCovered by Overtime\nAbsent\nOn Leave\nExempt",
+   "in_list_view": 1,
+   "in_standard_filter": 1
   }
  ],
  "field_order": [
@@ -92,8 +135,15 @@
   "attendance_date",
   "arrival_time",
   "exit_time",
+  "in_time_used",
+  "out_time_used",
+  "late_minutes",
   "grade",
   "deduction_days",
+  "overtime_minutes",
+  "overtime_offset_minutes",
+  "net_overtime_minutes",
+  "attendance_status",
   "status",
   "deduction_entry"
  ],

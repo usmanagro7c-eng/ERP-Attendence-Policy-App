@@ -1,15 +1,22 @@
-import frappe
+﻿import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.utils import (
 	cint,
 	flt,
-	get_first_day,
 	get_last_day,
 	get_time,
 	getdate,
+	now_datetime,
 	validate_email_address,
 )
+
+
+def _norm_time(value):
+	if value is None or value == "":
+		return ""
+	t = get_time(value)
+	return t.strftime("%H:%M:%S")
 
 
 class AttendancePolicySettings(Document):
@@ -22,25 +29,54 @@ class AttendancePolicySettings(Document):
 		self.validate_journal_entry_settings()
 		self.validate_recipients()
 		self.validate_exempt_employees()
+		self.validate_employee_timings()
 
 	def validate_fractions(self):
 		for fld in ["grade1_deduction", "grade2_deduction", "grade3_deduction"]:
 			val = flt(self.get(fld))
 			if val < 0 or val > 1:
 				frappe.throw(_("{0} deduction fraction must be between 0.0 and 1.0.").format(fld.replace("_", " ").title()))
-		
+
 		full_day = flt(self.full_day_deduction)
 		if full_day < 0 or full_day > 1:
 			frappe.throw(_("Full-day deduction fraction must be between 0.0 and 1.0."))
 
 	def validate_timings(self):
-		arrival = get_time(self.arrival_cutoff or "09:00:00")
+		# Office timings (display/defaults)
+		office_in = get_time(self.office_in_time or self.arrival_cutoff or "09:00:00")
+		office_out = get_time(self.office_out_time or self.default_out_time or "18:00:00")
+		if office_out <= office_in:
+			frappe.throw(_("Office OUT Time must be after Office IN Time."))
+
+		# Late/deduction rule timings
+		arrival = get_time(self.arrival_cutoff or self.office_in_time or "09:00:00")
 		g1 = get_time(self.grade1_end or "10:00:00")
 		g2 = get_time(self.grade2_end or "11:00:00")
 		second_half = get_time(self.second_half_cutoff or "13:30:00")
 
 		if not (arrival < g1 < g2 < second_half):
-			frappe.throw(_("Timings must be in strict ascending order: Arrival Cutoff < Grade 1 End < Grade 2 End < Second Half Cutoff."))
+			frappe.throw(_("Late rule timings must be in order: Late Starts After < Grade 1 Late Until < Grade 2 Late Until < Full Day Late From."))
+
+		# keep legacy/default_out_time in sync for backward compat
+		if not self.office_in_time:
+			self.office_in_time = self.arrival_cutoff
+		if not self.office_out_time:
+			self.office_out_time = self.default_out_time or "18:00:00"
+		self.default_out_time = self.office_out_time or self.default_out_time or "18:00:00"
+		# keep arrival_cutoff synced when only office_in_time is provided
+		if not self.arrival_cutoff:
+			self.arrival_cutoff = self.office_in_time
+
+		# global overtime defaults
+		if cint(getattr(self, "default_overtime_allowed", 0)):
+			if not self.default_overtime_until:
+				frappe.throw(_("Overtime Until (Default) is required when Overtime Allowed (Default) is enabled."))
+			ot_until = get_time(self.default_overtime_until)
+			out_t = get_time(self.default_out_time or self.office_out_time or "18:00:00")
+			if ot_until <= out_t:
+				frappe.throw(_("Overtime Until (Default) must be after Office OUT Time."))
+		else:
+			self.default_overtime_until = None
 
 	def validate_numeric_fields(self):
 		if cint(self.salary_days_divisor) <= 0:
@@ -68,13 +104,13 @@ class AttendancePolicySettings(Document):
 		if self.create_journal_entry:
 			if not self.je_debit_account or not self.je_credit_account:
 				frappe.throw(_("Both Debit Account and Credit Account are mandatory when Create Journal Entry is enabled."))
-			
+
 			if self.company:
 				for acc in [self.je_debit_account, self.je_credit_account]:
 					acc_comp = frappe.db.get_value("Account", acc, "company")
 					if acc_comp and acc_comp != self.company:
 						frappe.throw(_("Account '{0}' does not belong to Company '{1}'.").format(acc, self.company))
-			
+
 			for acc in [self.je_debit_account, self.je_credit_account]:
 				atype = frappe.db.get_value("Account", acc, "account_type")
 				if atype in ("Receivable", "Payable"):
@@ -94,8 +130,36 @@ class AttendancePolicySettings(Document):
 					frappe.throw(_("Employee {0} is added more than once in Exempt Employees table.").format(row.employee))
 				seen.add(row.employee)
 
+	def validate_employee_timings(self):
+		seen = set()
+		for row in getattr(self, "employee_timings", []) or []:
+			emp = (row.employee or "").strip()
+			if not emp:
+				continue
+			if emp in seen:
+				frappe.throw(_("Employee {0} is added more than once in Employee Timings table.").format(emp))
+			seen.add(emp)
+
+			in_time = get_time(row.in_time) if row.in_time else None
+			out_time = get_time(row.out_time) if row.out_time else None
+			if not in_time or not out_time:
+				frappe.throw(_("Row {0}: In Time and Out Time are required for employee {1}.").format(row.idx, emp))
+			if out_time <= in_time:
+				frappe.throw(_("Row {0}: Out Time must be after In Time for employee {1}.").format(row.idx, emp))
+
+			if cint(row.overtime_allowed):
+				if not row.overtime_until:
+					frappe.throw(_("Row {0}: Overtime Until is required when overtime is allowed for employee {1}.").format(row.idx, emp))
+				ot_until = get_time(row.overtime_until)
+				if ot_until <= out_time:
+					frappe.throw(_("Row {0}: Overtime Until must be after Out Time for employee {1}.").format(row.idx, emp))
+			else:
+				# normalize
+				row.overtime_until = None
+
 	def on_update(self):
 		self.cleanup_exempt_employee_pending_logs()
+		self.log_timing_changes()
 
 	def cleanup_exempt_employee_pending_logs(self):
 		exempt_emps = [r.employee.strip() for r in getattr(self, "exempt_employees", []) or [] if r.employee]
@@ -105,6 +169,78 @@ class AttendancePolicySettings(Document):
 				"status": "Pending",
 			})
 
+	def _timing_snapshot(self, doc):
+		snap = {}
+		for row in getattr(doc, "employee_timings", []) or []:
+			emp = (row.employee or "").strip()
+			if not emp:
+				continue
+			snap[emp] = {
+				"in_time": _norm_time(row.in_time),
+				"out_time": _norm_time(row.out_time),
+				"overtime_allowed": cint(row.overtime_allowed),
+				"overtime_until": _norm_time(row.overtime_until) if cint(row.overtime_allowed) else "",
+			}
+		return snap
+
+	def log_timing_changes(self):
+		prev = self.get_doc_before_save()
+		if not prev:
+			# On first save, log created rows as new values
+			prev_snap = {}
+		else:
+			prev_snap = self._timing_snapshot(prev)
+		new_snap = self._timing_snapshot(self)
+
+		changed_by = frappe.session.user
+		changed_on = now_datetime()
+		labels = {
+			"in_time": "In Time",
+			"out_time": "Out Time",
+			"overtime_allowed": "Overtime Allowed",
+			"overtime_until": "Overtime Until",
+		}
+
+		employees = sorted(set(prev_snap.keys()) | set(new_snap.keys()))
+		for emp in employees:
+			old = prev_snap.get(emp)
+			new = new_snap.get(emp)
+			if old == new:
+				continue
+			if not old and new:
+				# new row - log all non-empty fields
+				for key, label in labels.items():
+					new_val = new.get(key)
+					if new_val in ("", 0, None):
+						continue
+					self._insert_timing_change(emp, label, "", new_val, changed_by, changed_on, "Settings Save")
+				continue
+			if old and not new:
+				for key, label in labels.items():
+					old_val = old.get(key)
+					if old_val in ("", 0, None):
+						continue
+					self._insert_timing_change(emp, label, old_val, "", changed_by, changed_on, "Settings Save")
+				continue
+			for key, label in labels.items():
+				old_val = old.get(key)
+				new_val = new.get(key)
+				if old_val == new_val:
+					continue
+				self._insert_timing_change(emp, label, old_val, new_val, changed_by, changed_on, "Settings Save")
+
+	def _insert_timing_change(self, employee, field_label, old_value, new_value, changed_by, changed_on, source):
+		frappe.get_doc({
+			"doctype": "Attendance Timing Change Log",
+			"employee": employee,
+			"field_label": field_label,
+			"old_value": "" if old_value is None else str(old_value),
+			"new_value": "" if new_value is None else str(new_value),
+			"changed_by": changed_by,
+			"changed_on": changed_on,
+			"source": source,
+		}).insert(ignore_permissions=True)
+
 
 @frappe.whitelist()
 def process_month_end(period_end, dry_run=False):
@@ -113,77 +249,148 @@ def process_month_end(period_end, dry_run=False):
 	dry_run: if True, returns preview without committing changes
 	"""
 	frappe.only_for(["HR Manager", "System Manager"])
-	from attendance_policy.tasks import calculate_employee_deduction, process_employee, settings
+	from attendance_policy.tasks import run_month_end_process
 
 	period_end = getdate(period_end)
 	if period_end != get_last_day(period_end):
 		frappe.throw(_("Period end must be the last day of the month ({0})").format(get_last_day(period_end)))
 
 	dry_run = cint(dry_run)
-	s = settings()
+	result = run_month_end_process(period_end, dry_run=dry_run, triggered_by="Settings UI")
+	if not dry_run:
+		try:
+			from attendance_policy.monthly_report import generate_monthly_attendance_report
+			company = frappe.db.get_single_value("Attendance Policy Settings", "company") or frappe.db.get_single_value("Global Defaults", "default_company")
+			res = generate_monthly_attendance_report(month=period_end, company=company, force=0, generated_by=frappe.session.user, lock=1)
+			if isinstance(result, dict):
+				result["monthly_report"] = res
+		except Exception:
+			frappe.log_error(title="Monthly attendance report generation failed (manual month-end)")
+	return result
 
-	# Pick ALL pending logs with attendance_date <= period_end (Fix 7: includes stale pending logs)
-	logs = frappe.get_all(
-		"Late Arrival Log",
-		filters={
-			"status": "Pending",
-			"attendance_date": ["<=", period_end],
-		},
-		fields=["name", "employee", "employee_name", "attendance_date", "deduction_days"],
-		order_by="attendance_date asc",
-	)
 
-	# Group by employee
-	by_emp = {}
-	for l in logs:
-		by_emp.setdefault(l.employee, []).append(l)
+@frappe.whitelist()
+def bulk_update_employee_timings(employees, in_time, out_time, overtime_allowed=0, overtime_until=None, department=None, designation=None):
+	"""Bulk add/update employee timing rows in Attendance Policy Settings."""
+	frappe.only_for(["HR Manager", "System Manager"])
+	if isinstance(employees, str):
+		import json
+		employees = json.loads(employees)
 
-	results = []
-	exempt_emps = set(r.employee.strip() for r in getattr(s, "exempt_employees", []) or [] if r.employee)
-	for emp, ls in by_emp.items():
-		if emp in exempt_emps:
-			continue
-		emp_name = ls[0].employee_name or frappe.db.get_value("Employee", emp, "employee_name") or emp
-		calc = calculate_employee_deduction(emp, ls, period_end, s)
+	# If filters provided but no explicit employees, resolve
+	if (not employees) and (department or designation):
+		filters = {"status": "Active"}
+		if department:
+			filters["department"] = department
+		if designation:
+			filters["designation"] = designation
+		employees = frappe.get_all("Employee", filters=filters, pluck="name")
 
-		if dry_run:
-			results.append({
-				"employee": emp,
-				"employee_name": emp_name,
-				"late_days": calc["total"],
-				"from_leave": calc["from_leave"],
-				"from_salary": calc["from_salary"],
-				"salary_amount": calc["amount"],
-				"logs": len(ls),
-				"dates_covered": calc["periods_str"],
-			})
+	employees = [e for e in (employees or []) if e]
+	if not employees:
+		frappe.throw(_("No employees selected."))
+
+	doc = frappe.get_single("Attendance Policy Settings")
+	existing = { (row.employee or "").strip(): row for row in (doc.employee_timings or []) if row.employee }
+	updated = 0
+	added = 0
+	for emp in employees:
+		if emp in existing:
+			row = existing[emp]
+			row.in_time = in_time
+			row.out_time = out_time
+			row.overtime_allowed = cint(overtime_allowed)
+			row.overtime_until = overtime_until if cint(overtime_allowed) else None
+			updated += 1
 		else:
-			try:
-				entry_name = process_employee(emp, ls, period_end, s)
-				frappe.db.commit()
-				results.append({
-					"employee": emp,
-					"employee_name": emp_name,
-					"status": "Success",
-					"late_days": calc["total"],
-					"from_leave": calc["from_leave"],
-					"from_salary": calc["from_salary"],
-					"salary_amount": calc["amount"],
-					"entry": entry_name,
-				})
-			except Exception as e:
-				frappe.db.rollback()
-				frappe.log_error(title=f"Month-end processing failed for {emp}")
-				results.append({
-					"employee": emp,
-					"employee_name": emp_name,
-					"status": "Failed",
-					"error": str(e),
-				})
+			doc.append("employee_timings", {
+				"employee": emp,
+				"in_time": in_time,
+				"out_time": out_time,
+				"overtime_allowed": cint(overtime_allowed),
+				"overtime_until": overtime_until if cint(overtime_allowed) else None,
+			})
+			added += 1
 
-	return {
-		"period_end": str(period_end),
-		"dry_run": bool(dry_run),
-		"employees_processed": len(results),
-		"details": results,
-	}
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {"updated": updated, "added": added, "total": len(employees)}
+
+
+@frappe.whitelist()
+def download_monthly_report_excel(month=None, company=None, department=None):
+	"""Download Monthly Attendance & Deduction Summary as Excel."""
+	frappe.only_for(["HR Manager", "HR User", "System Manager"])
+	from attendance_policy.attendance_policy.report.monthly_attendance_deduction_summary.monthly_attendance_deduction_summary import download_excel
+	return download_excel(month=month, company=company, department=department)
+
+
+@frappe.whitelist()
+def download_monthly_report_pdf(month=None, company=None, department=None):
+	"""Download Monthly Attendance & Deduction Summary as PDF."""
+	frappe.only_for(["HR Manager", "HR User", "System Manager"])
+	from attendance_policy.attendance_policy.report.monthly_attendance_deduction_summary.monthly_attendance_deduction_summary import download_pdf
+	return download_pdf(month=month, company=company, department=department)
+
+
+@frappe.whitelist()
+def download_month_end_dry_run_excel(period_end):
+	"""Export month-end dry run preview as Excel."""
+	frappe.only_for(["HR Manager", "System Manager"])
+	from io import BytesIO
+	from openpyxl import Workbook
+	from openpyxl.styles import Font, PatternFill, Alignment
+	from openpyxl.utils import get_column_letter
+	from frappe.utils.file_manager import save_file
+	from attendance_policy.tasks import run_month_end_process
+
+	period_end = getdate(period_end)
+	if period_end != get_last_day(period_end):
+		frappe.throw(_("Period end must be the last day of the month ({0})").format(get_last_day(period_end)))
+
+	res = run_month_end_process(period_end, dry_run=True, triggered_by="Dry Run Export")
+	details = res.get("details") or []
+
+	wb = Workbook()
+	ws = wb.active
+	ws.title = "Dry Run"
+	headers = ["Employee", "Employee Name", "Late Days", "From Leave", "From Salary (Days)", "Salary Amount", "Waived by OT (Days)", "Net OT (Minutes)", "Logs"]
+	ws.append(headers)
+	for cell in ws[1]:
+		cell.fill = PatternFill("solid", fgColor="1F4E78")
+		cell.font = Font(bold=True, color="FFFFFF")
+		cell.alignment = Alignment(horizontal="center")
+	for row in details:
+		ws.append([
+			row.get("employee"),
+			row.get("employee_name"),
+			flt(row.get("late_days") or 0),
+			flt(row.get("from_leave") or 0),
+			flt(row.get("from_salary") or 0),
+			flt(row.get("salary_amount") or 0),
+			flt(row.get("waived_count") or 0),
+			cint(row.get("net_overtime_minutes") or 0),
+			cint(row.get("logs") or 0),
+		])
+	for col_idx, h in enumerate(headers, start=1):
+		max_len = len(str(h))
+		for col in ws.iter_rows(min_row=2, min_col=col_idx, max_col=col_idx):
+			for cell in col:
+				if cell.value is not None:
+					max_len = max(max_len, len(str(cell.value)))
+		ws.column_dimensions[get_column_letter(col_idx)].width = min(max_len + 2, 35)
+	ws.freeze_panes = "A2"
+
+	buf = BytesIO()
+	wb.save(buf)
+	fname = f"Month_End_Dry_Run_{period_end}.xlsx"
+	file_doc = save_file(fname, buf.getvalue(), "Attendance Policy Settings", "Attendance Policy Settings", is_private=1)
+	return file_doc.file_url
+
+
+@frappe.whitelist()
+def generate_monthly_attendance_report(month=None, company=None, force=0):
+	"""Manual button wrapper for generating monthly attendance report."""
+	frappe.only_for(["HR Manager", "System Manager"])
+	from attendance_policy.monthly_report import generate_monthly_attendance_report as _gen
+	return _gen(month=month, company=company, force=force, generated_by=frappe.session.user)

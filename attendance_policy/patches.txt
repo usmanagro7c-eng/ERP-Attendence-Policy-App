@@ -1,0 +1,4 @@
+[pre_model_sync]
+
+[post_model_sync]
+attendance_policy.patches.v0_0_4.set_attendance_status_and_timing_defaults
