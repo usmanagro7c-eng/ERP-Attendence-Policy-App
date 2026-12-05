@@ -1,4 +1,4 @@
-frappe.listview_settings["Late Arrival Log"] = {
+﻿frappe.listview_settings["Late Arrival Log"] = {
 	add_fields: ["grade", "status", "attendance_status", "deduction_days", "arrival_time", "employee_name", "attendance_date", "net_overtime_minutes"],
 	get_indicator: function (doc) {
 		const s = doc.attendance_status || (doc.grade ? "Late" : "On Time");
@@ -53,3 +53,4 @@ frappe.listview_settings["Late Arrival Log"] = {
 		},
 	},
 };
+
