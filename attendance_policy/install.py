@@ -1,4 +1,4 @@
-import frappe
+﻿import frappe
 from datetime import date, timedelta
 from frappe import _
 from frappe.utils import getdate, today
@@ -28,7 +28,8 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Late",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","today"],["Late Arrival Log","attendance_status","=","Late"]]',
+			"dynamic_filters_json": "[]",
 		},
 		{
 			"doctype": "Number Card",
@@ -39,7 +40,8 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","On Time",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","today"],["Late Arrival Log","attendance_status","=","On Time"]]',
+			"dynamic_filters_json": "[]",
 		},
 		{
 			"doctype": "Number Card",
@@ -50,7 +52,8 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Absent",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","today"],["Late Arrival Log","attendance_status","=","Absent"]]',
+			"dynamic_filters_json": "[]",
 		},
 		{
 			"doctype": "Number Card",
@@ -61,7 +64,8 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","=","Today",false],["Late Arrival Log","attendance_status","=","Covered by Overtime",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","today"],["Late Arrival Log","attendance_status","=","Covered by Overtime"]]',
+			"dynamic_filters_json": "[]",
 		},
 		{
 			"doctype": "Number Card",
@@ -72,7 +76,8 @@ def make_number_cards():
 			"function": "Count",
 			"is_public": 1,
 			"module": "Attendance Policy",
-			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","this month",false],["Late Arrival Log","attendance_status","=","Late",false]]',
+			"filters_json": '[["Late Arrival Log","attendance_date","Timespan","this month"],["Late Arrival Log","attendance_status","=","Late"]]',
+			"dynamic_filters_json": "[]",
 		},
 		{
 			"doctype": "Number Card",
@@ -100,7 +105,7 @@ def make_number_cards():
 			else:
 				doc = frappe.get_doc("Number Card", c["name"])
 				# update key fields so existing cards stay current
-				for k in ("filters_json","method","type","document_type","function","label"):
+				for k in ("filters_json","dynamic_filters_json","method","type","document_type","function","label"):
 					if k in c:
 						doc.set(k, c[k])
 				doc.save(ignore_permissions=True)
@@ -129,7 +134,7 @@ def make_dashboard():
 			"group_by_type": "Count",
 			"group_by_based_on": "grade",
 			"type": "Donut",
-			"filters_json": "[[\"Late Arrival Log\",\"attendance_date\",\"Timespan\",\"this month\",false],[\"Late Arrival Log\",\"attendance_status\",\"=\",\"Late\",false]]",
+			"filters_json": "[[\"Late Arrival Log\",\"attendance_date\",\"Timespan\",\"this month\"],[\"Late Arrival Log\",\"attendance_status\",\"=\",\"Late\"]]",
 		}),
 		("Late Arrivals by Employee", {
 			"chart_type": "Group By",
@@ -315,3 +320,4 @@ def create_default_configuration():
 	make_number_cards()
 	frappe.db.commit()
 	return messages
+
