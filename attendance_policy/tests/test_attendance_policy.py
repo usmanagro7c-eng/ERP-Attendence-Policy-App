@@ -799,14 +799,14 @@ class TestAttendancePolicy(IntegrationTestCase):
 		self.assertEqual(flt(log.deduction_days), 0)
 		self._clear_employee_timing(emp)
 
-	def test_overtime_insufficient_no_offset(self):
-		emp = self.create_employee("OTInsuff")
+	def test_overtime_partially_reduces_late_grade(self):
+		emp = self.create_employee("OTPartial")
 		test_date = "2026-11-11"
 		self._set_employee_timing(emp, "09:00:00", "18:00:00", 1, "20:00:00")
 		frappe.db.sql("DELETE FROM `tabEmployee Checkin` WHERE employee=%s", emp)
 		frappe.db.sql("DELETE FROM `tabLate Arrival Log` WHERE employee=%s", emp)
 		frappe.db.commit()
-		# late 90 min (10:30), leaves 19:00 (60 OT) -> no offset, Grade 2 deduction
+		# late 90 min (10:30), leaves 19:00 (60 OT) -> effective late 30 min => Grade 1
 		frappe.get_doc({"doctype":"Employee Checkin","employee":emp,"time":f"{test_date} 10:30:00","log_type":"IN"}).insert(ignore_permissions=True)
 		frappe.get_doc({"doctype":"Employee Checkin","employee":emp,"time":f"{test_date} 19:00:00","log_type":"OUT"}).insert(ignore_permissions=True)
 		daily_job(date=test_date)
@@ -815,9 +815,32 @@ class TestAttendancePolicy(IntegrationTestCase):
 		self.assertEqual(log.attendance_status, "Late")
 		self.assertEqual(int(log.late_minutes), 90)
 		self.assertEqual(int(log.overtime_minutes), 60)
+		self.assertEqual(int(log.overtime_offset_minutes), 60)
 		self.assertEqual(int(log.net_overtime_minutes), 0)
-		self.assertEqual(log.grade, "Grade 2")
-		self.assertAlmostEqual(flt(log.deduction_days), 0.333333, places=4)
+		self.assertEqual(log.grade, "Grade 1")
+		self.assertAlmostEqual(flt(log.deduction_days), 0.166667, places=4)
+		self._clear_employee_timing(emp)
+
+	def test_overtime_partial_user_scenario_66min_late_40min_ot(self):
+		emp = self.create_employee("OTScenario")
+		test_date = "2026-11-18"
+		# User scenario: in 09:00, out 17:30, OT till 18:30; arrived 10:06 (66 min late), left 18:10 (40 min OT)
+		self._set_employee_timing(emp, "09:00:00", "17:30:00", 1, "18:30:00")
+		frappe.db.sql("DELETE FROM `tabEmployee Checkin` WHERE employee=%s", emp)
+		frappe.db.sql("DELETE FROM `tabLate Arrival Log` WHERE employee=%s", emp)
+		frappe.db.commit()
+		frappe.get_doc({"doctype":"Employee Checkin","employee":emp,"time":f"{test_date} 10:06:00","log_type":"IN"}).insert(ignore_permissions=True)
+		frappe.get_doc({"doctype":"Employee Checkin","employee":emp,"time":f"{test_date} 18:10:00","log_type":"OUT"}).insert(ignore_permissions=True)
+		daily_job(date=test_date)
+		log = frappe.db.get_value("Late Arrival Log", {"employee": emp, "attendance_date": test_date},
+			["attendance_status","late_minutes","overtime_minutes","overtime_offset_minutes","net_overtime_minutes","grade","deduction_days"], as_dict=True)
+		self.assertEqual(int(log.late_minutes), 66)
+		self.assertEqual(int(log.overtime_minutes), 40)
+		self.assertEqual(int(log.overtime_offset_minutes), 40)
+		self.assertEqual(int(log.net_overtime_minutes), 0)
+		self.assertEqual(log.attendance_status, "Late")
+		self.assertEqual(log.grade, "Grade 1")
+		self.assertAlmostEqual(flt(log.deduction_days), 0.166667, places=4)
 		self._clear_employee_timing(emp)
 
 	def test_overtime_capped_at_until(self):

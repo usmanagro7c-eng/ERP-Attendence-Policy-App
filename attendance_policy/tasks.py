@@ -166,6 +166,26 @@ def get_grade_offsets(s):
 	}
 
 
+def grade_from_late_minutes(late_minutes, s):
+	"""Return (grade, deduction_days) for an already-computed late-minute count.
+
+	Used by both arrival-based grading and overtime-adjusted (effective late) grading.
+	"""
+	late_minutes = cint(late_minutes)
+	if late_minutes <= 0:
+		return None, 0
+
+	offsets = get_grade_offsets(s)
+	full_day_deduction = flt(s.full_day_deduction if s.full_day_deduction is not None else 1)
+	if offsets["full_day"] and late_minutes >= offsets["full_day"]:
+		return "Grade 3", full_day_deduction
+	if offsets["grade1"] and late_minutes <= offsets["grade1"]:
+		return "Grade 1", flt(s.grade1_deduction)
+	if offsets["grade2"] and late_minutes <= offsets["grade2"]:
+		return "Grade 2", flt(s.grade2_deduction)
+	return "Grade 3", flt(s.grade3_deduction)
+
+
 def get_grade(arrival, s, in_time=None):
 	"""arrival: datetime.time/datetime -> (grade, deduction_days) or (None, 0)
 
@@ -180,19 +200,8 @@ def get_grade(arrival, s, in_time=None):
 	if arrival_min <= base_in:
 		return None, 0
 
-	offsets = get_grade_offsets(s)
 	late_minutes = _time_to_minutes(arrival_min) - _time_to_minutes(base_in)
-	if late_minutes < 0:
-		return None, 0
-
-	full_day_deduction = flt(s.full_day_deduction if s.full_day_deduction is not None else 1)
-	if offsets["full_day"] and late_minutes >= offsets["full_day"]:
-		return "Grade 3", full_day_deduction
-	if offsets["grade1"] and late_minutes <= offsets["grade1"]:
-		return "Grade 1", flt(s.grade1_deduction)
-	if offsets["grade2"] and late_minutes <= offsets["grade2"]:
-		return "Grade 2", flt(s.grade2_deduction)
-	return "Grade 3", flt(s.grade3_deduction)
+	return grade_from_late_minutes(late_minutes, s)
 
 
 def get_late_minutes(arrival, in_time):
@@ -220,43 +229,45 @@ def compute_overtime_minutes(out_time, timing):
 
 
 def evaluate_attendance(arrival, last_out, timing, s):
-	"""Return computed attendance metrics for a single employee/day."""
+	"""Return computed attendance metrics for a single employee/day.
+
+	Overtime reduces late minutes before grading:
+	- effective_late = max(0, late_minutes - overtime_minutes)
+	- grade/deduction are computed from effective_late
+	- if late is fully covered, status is "Covered by Overtime" with 0 deduction
+	- if partially covered, status remains "Late" with reduced grade/deduction
+	"""
 	in_time = truncate_to_minute(timing["in_time"])
 	out_time = truncate_to_minute(timing["out_time"])
 	arrival_min = truncate_to_minute(arrival)
 	last_out_min = truncate_to_minute(last_out) if last_out else None
 
 	late_minutes = get_late_minutes(arrival_min, in_time) if arrival_min else 0
-	grade, deduction_days = (None, 0)
-	if arrival_min:
-		grade, deduction_days = get_grade(arrival_min, s, in_time=in_time)
-
 	overtime_minutes = compute_overtime_minutes(last_out_min, timing)
 	overtime_offset_minutes = 0
 	net_overtime_minutes = 0
 	attendance_status = "On Time"
+	grade = None
+	deduction_days = 0
 	waived = False
 
 	if not arrival_min:
 		attendance_status = "Absent"
-		grade = None
-		deduction_days = 0
 	elif late_minutes <= 0:
 		attendance_status = "On Time"
 		net_overtime_minutes = overtime_minutes
-		grade = None
-		deduction_days = 0
 	else:
-		attendance_status = "Late"
-		if overtime_minutes >= late_minutes and late_minutes > 0:
+		overtime_offset_minutes = min(overtime_minutes, late_minutes)
+		effective_late_minutes = max(0, late_minutes - overtime_minutes)
+		net_overtime_minutes = max(0, overtime_minutes - late_minutes)
+		grade, deduction_days = grade_from_late_minutes(effective_late_minutes, s)
+		if effective_late_minutes <= 0:
 			attendance_status = "Covered by Overtime"
-			overtime_offset_minutes = late_minutes
-			net_overtime_minutes = overtime_minutes - late_minutes
-			# keep grade for audit visibility, but no deduction
 			deduction_days = 0
+			grade = None
 			waived = True
 		else:
-			net_overtime_minutes = 0
+			attendance_status = "Late"
 			waived = False
 
 	return {

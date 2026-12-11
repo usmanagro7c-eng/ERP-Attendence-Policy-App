@@ -20,10 +20,11 @@ Complete Frappe custom app for ERPNext v16 + HRMS v16 that enforces company atte
 ### 1b. Overtime Offsets Late (Same Day)
 - Overtime is counted only when `overtime_allowed` is enabled for the employee and a last OUT punch exists.
 - `overtime_minutes = max(0, min(last_out_minute, overtime_until) - out_time)`; time after `overtime_until` is never counted.
-- If `overtime_minutes >= late_minutes > 0`: late is **waived** (no leave/salary deduction). Log is marked **Covered by Overtime**. `net_overtime_minutes = overtime_minutes - late_minutes`.
-- If `overtime_minutes < late_minutes`: normal grade deduction applies; net overtime = 0.
+- Overtime **reduces late minutes before grading**: `effective_late = max(0, late_minutes - overtime_minutes)`. Grade/deduction is calculated from `effective_late` (original `late_minutes` is still stored for audit).
+- If **fully covered** (`effective_late == 0` and late > 0): no leave/salary deduction. Log is marked **Covered by Overtime**. `net_overtime_minutes = overtime_minutes - late_minutes`.
+- If **partially covered** (`effective_late > 0`): status remains **Late** with the reduced grade/deduction; net overtime = 0.
 - If not late: `net_overtime_minutes = overtime_minutes`.
-- No OUT punch means overtime = 0 (late deduction applies normally).
+- No OUT punch / overtime not allowed means overtime = 0 (full late deduction applies normally).
 - **No overtime salary/payment is created** in this version; only net overtime minutes are recorded/reported (hook point left for future payment).
 - Daily job (21:00) and month-end recompute pending logs with final OUT data. Set `overtime_until` no later than the daily job run time (or rerun/recompute) so overtime is captured.
 

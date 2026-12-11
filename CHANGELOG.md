@@ -5,6 +5,7 @@ All notable changes to the `attendance_policy` Frappe custom app will be documen
 
 ## 0.0.5 - Monthly Evidence Report + UI Cleanup
 
+- Overtime now reduces late minutes before grading (`effective_late = late_minutes - overtime_minutes`): partial overtime lowers grade/deduction; full cover still marks `Covered by Overtime` with 0 deduction.
 - Added `Monthly Attendance Report` DocType (one per company/month) with frozen JSON snapshot, Excel/PDF attachments, verification status, and versioning/lock support.
 - Added automatic month-end monthly report generation (scheduler 23:45 on last day, after deductions) and manual "Generate Monthly Report" action.
 - Report evidence includes Summary, Leave Detail, Late & Deduction Proof, Overtime Proof, Raw Check-ins, and Rules Used sheets; PDF includes company summary and per-employee evidence sections.
