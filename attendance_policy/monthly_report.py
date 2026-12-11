@@ -1,4 +1,4 @@
-import json
+﻿import json
 import frappe
 from frappe import _
 from frappe.utils import (
@@ -239,7 +239,13 @@ def _get_leave_balance(employee, leave_type, date):
 
 def _sum_minutes_to_hhmm(minutes):
     minutes = cint(minutes)
-    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+    sign = "-" if minutes < 0 else ""
+    m = abs(minutes)
+    return f"{sign}{m // 60:02d}:{m % 60:02d}"
+
+
+def _fmt_hours(minutes):
+    return _sum_minutes_to_hhmm(minutes) if minutes not in (None, "") else ""
 
 
 def collect_monthly_report(company, start, end):
@@ -252,6 +258,7 @@ def collect_monthly_report(company, start, end):
     leave_detail = []
     late_proof = []
     overtime_proof = []
+    daily_rows = []
     raw_checkins = []
     rules_rows = []
 
@@ -266,6 +273,8 @@ def collect_monthly_report(company, start, end):
         "salary_deduction_days": 0.0,
         "salary_deduction_amount": 0.0,
         "net_overtime_minutes": 0,
+        "required_minutes": 0,
+        "worked_minutes": 0,
     }
 
     for emp in employees:
@@ -289,6 +298,32 @@ def collect_monthly_report(company, start, end):
         opening = _get_leave_balance(emp.name, s.casual_leave_type, add_days(start, -1))
         closing = _get_leave_balance(emp.name, s.casual_leave_type, end)
 
+        required_minutes = 0
+        worked_minutes = 0
+        missing_out_days = 0
+        for l in logs:
+            status = l.attendance_status
+            in_t = l.in_time_used
+            out_t = l.out_time_used
+            arr = l.arrival_time
+            ex = l.exit_time
+            if status in ("On Time", "Late", "Covered by Overtime", "Absent") and in_t and out_t:
+                in_min = (int(in_t.total_seconds()) // 60) if hasattr(in_t, "total_seconds") else (in_t.hour*60+in_t.minute)
+                out_min = (int(out_t.total_seconds()) // 60) if hasattr(out_t, "total_seconds") else (out_t.hour*60+out_t.minute)
+                req = out_min - in_min
+                if req >= 0:
+                    required_minutes += req
+            if status in ("On Time", "Late", "Covered by Overtime", "Absent") and arr and ex:
+                a_min = (int(arr.total_seconds()) // 60) if hasattr(arr, "total_seconds") else (arr.hour*60+arr.minute)
+                e_min = (int(ex.total_seconds()) // 60) if hasattr(ex, "total_seconds") else (ex.hour*60+ex.minute)
+                w = e_min - a_min
+                if w >= 0:
+                    worked_minutes += w
+            if status in ("On Time", "Late", "Covered by Overtime") and arr and not ex:
+                missing_out_days += 1
+        shortfall_minutes = required_minutes - worked_minutes
+        hours_pct = flt((worked_minutes / required_minutes) * 100, 2) if required_minutes > 0 else 0
+
         row = {
             "employee": emp.name,
             "employee_name": emp.employee_name,
@@ -310,6 +345,14 @@ def collect_monthly_report(company, start, end):
             "salary_deduction_amount": salary_ded_amt,
             "net_overtime_minutes": net_ot,
             "net_overtime_hours": flt(net_ot / 60.0, 2),
+            "required_minutes": required_minutes,
+            "worked_minutes": worked_minutes,
+            "shortfall_minutes": shortfall_minutes,
+            "required_hours": _fmt_hours(required_minutes),
+            "worked_hours": _fmt_hours(worked_minutes),
+            "shortfall_hours": _fmt_hours(shortfall_minutes),
+            "hours_completion_pct": hours_pct,
+            "missing_out_days": missing_out_days,
             "opening_casual_leave_balance": flt(opening, 2),
             "closing_casual_leave_balance": flt(closing, 2),
         }
@@ -325,6 +368,8 @@ def collect_monthly_report(company, start, end):
         totals["salary_deduction_days"] = flt(totals["salary_deduction_days"] + salary_ded_days, 4)
         totals["salary_deduction_amount"] = flt(totals["salary_deduction_amount"] + salary_ded_amt, 2)
         totals["net_overtime_minutes"] += net_ot
+        totals["required_minutes"] += required_minutes
+        totals["worked_minutes"] += worked_minutes
 
         for lr in leave_rows:
             leave_detail.append({"employee": emp.name, "employee_name": emp.employee_name, **lr, "adjacent_holiday_counted": 0})
@@ -343,34 +388,65 @@ def collect_monthly_report(company, start, end):
             if l.deduction_entry:
                 lle = frappe.db.get_value("Late Deduction Entry", l.deduction_entry, "leave_ledger_entry")
                 addl = frappe.db.get_value("Late Deduction Entry", l.deduction_entry, "additional_salary")
-            settled = "Waived by Overtime" if l.attendance_status == "Covered by Overtime" else ("Leave Balance" if lle else ("Salary" if addl else ("Pending" if l.status == "Pending" else "-")))
-            late_proof.append({
+            status = l.attendance_status
+            if status == "Covered by Overtime":
+                settled = "Waived by Overtime"
+            elif lle:
+                settled = "Deducted (Leave)"
+            elif addl:
+                settled = "Deducted (Salary)"
+            elif status == "Late":
+                settled = "Settlement Pending"
+            else:
+                settled = "Not Applicable"
+
+            raw_late = cint(l.late_minutes or 0)
+            ot = cint(l.overtime_minutes or 0)
+            offset = cint(l.overtime_offset_minutes or 0)
+            effective_late = max(0, raw_late - ot) if raw_late > 0 else 0
+            missing_checkout = bool(status in ("On Time", "Late", "Covered by Overtime") and l.arrival_time and not l.exit_time)
+            auto_checkout = bool(l.exit_time and str(l.exit_time).startswith("23:59"))
+            row_common = {
                 "employee": emp.name, "employee_name": emp.employee_name,
                 "date": str(l.attendance_date),
                 "in_time_rule": format_hhmm(l.in_time_used),
+                "out_time_rule": format_hhmm(l.out_time_used),
                 "first_checkin": format_hhmm(l.arrival_time),
                 "last_checkout": format_hhmm(l.exit_time),
-                "late_minutes": cint(l.late_minutes or 0),
-                "grade": "" if l.attendance_status == "Covered by Overtime" else (l.grade or ""),
+                "late_minutes": raw_late,
+                "overtime_minutes": ot,
+                "ot_offset_minutes": offset,
+                "effective_late_minutes": effective_late,
+                "grade": "" if status == "Covered by Overtime" else (l.grade or ""),
                 "deduction_fraction": flt(l.deduction_days or 0),
-                "covered_by_overtime": "Yes" if l.attendance_status == "Covered by Overtime" else "No",
+                "covered_by_overtime": "Yes" if status == "Covered by Overtime" else "No",
                 "settlement": settled,
                 "daily_log": l.name,
                 "deduction_entry": l.deduction_entry,
                 "leave_ledger_entry": lle,
                 "additional_salary": addl,
-                "attendance_status": l.attendance_status,
-            })
-            if cint(l.overtime_minutes or 0) > 0 or l.attendance_status == "Covered by Overtime":
+                "attendance_status": status,
+                "missing_checkout": "Yes" if missing_checkout else "No",
+                "auto_checkout_2359": "Yes" if auto_checkout else "No",
+            }
+            # daily sheet keeps all days
+            daily_rows.append(row_common)
+            # proof sheet: exclude pure On Time rows (keep late/covered/absent/exempt/on leave)
+            if status != "On Time":
+                late_proof.append(row_common)
+            if ot > 0 or status == "Covered by Overtime":
                 overtime_proof.append({
                     "employee": emp.name, "employee_name": emp.employee_name,
                     "date": str(l.attendance_date),
                     "out_time_rule": format_hhmm(l.out_time_used),
                     "overtime_until": format_hhmm(timing.get("overtime_until")),
                     "last_out": format_hhmm(l.exit_time),
-                    "overtime_minutes": cint(l.overtime_minutes or 0),
-                    "offset_minutes": cint(l.overtime_offset_minutes or 0),
+                    "overtime_minutes": ot,
+                    "offset_minutes": offset,
                     "net_overtime_minutes": cint(l.net_overtime_minutes or 0),
+                    "effective_late_minutes": effective_late,
+                    "missing_checkout": "Yes" if missing_checkout else "No",
+                    "auto_checkout_2359": "Yes" if auto_checkout else "No",
                     "daily_log": l.name,
                 })
 
@@ -396,6 +472,10 @@ def collect_monthly_report(company, start, end):
 
     totals["total_late_minutes_hhmm"] = _sum_minutes_to_hhmm(totals["late_minutes"])
     totals["total_net_overtime_hours"] = flt(totals["net_overtime_minutes"] / 60.0, 2)
+    totals["total_required_hours"] = _fmt_hours(totals["required_minutes"])
+    totals["total_worked_hours"] = _fmt_hours(totals["worked_minutes"])
+    totals["total_shortfall_hours"] = _fmt_hours(totals["required_minutes"] - totals["worked_minutes"])
+    totals["hours_completion_pct"] = flt((totals["worked_minutes"] / totals["required_minutes"]) * 100, 2) if totals["required_minutes"] > 0 else 0
 
     return {
         "company": company,
@@ -420,6 +500,7 @@ def collect_monthly_report(company, start, end):
         "leave_detail": leave_detail,
         "late_proof": late_proof,
         "overtime_proof": overtime_proof,
+        "daily_rows": daily_rows,
         "raw_checkins": raw_checkins,
         "rules_rows": rules_rows,
     }
@@ -428,36 +509,37 @@ def collect_monthly_report(company, start, end):
 def verify_report(data):
     """Cross-check totals against detail rows. Return (status, message)."""
     issues = []
-    s = data["summary_rows"]
-    totals = data["totals"]
+    s = data.get("summary_rows") or []
+    totals = data.get("totals") or {}
 
-    sum_late = sum(cint(r["late_days"]) for r in s)
-    sum_absent = sum(cint(r["absent_days"]) for r in s)
-    sum_leave = flt(sum(flt(r["leave_days_excl_holidays"]) for r in s), 2)
-    sum_leave_ded = flt(sum(flt(r["leave_deduction_days"]) for r in s), 4)
-    sum_salary_ded = flt(sum(flt(r["salary_deduction_days"]) for r in s), 4)
-    sum_salary_amt = flt(sum(flt(r["salary_deduction_amount"]) for r in s), 2)
-    sum_net_ot = sum(cint(r["net_overtime_minutes"]) for r in s)
-    sum_late_min = sum(cint(r["late_minutes"]) for r in s)
+    sum_late = sum(cint(r.get("late_days")) for r in s)
+    sum_absent = sum(cint(r.get("absent_days")) for r in s)
+    sum_leave = flt(sum(flt(r.get("leave_days_excl_holidays")) for r in s), 2)
+    sum_leave_ded = flt(sum(flt(r.get("leave_deduction_days")) for r in s), 4)
+    sum_salary_ded = flt(sum(flt(r.get("salary_deduction_days")) for r in s), 4)
+    sum_salary_amt = flt(sum(flt(r.get("salary_deduction_amount")) for r in s), 2)
+    sum_net_ot = sum(cint(r.get("net_overtime_minutes")) for r in s)
+    sum_late_min = sum(cint(r.get("late_minutes")) for r in s)
 
     checks = [
-        ("Late days", totals["late_days"], sum_late),
-        ("Absent days", totals["absent_days"], sum_absent),
-        ("Leave days", totals["leave_days"], sum_leave),
-        ("Leave deduction days", totals["leave_deduction_days"], sum_leave_ded),
-        ("Salary deduction days", totals["salary_deduction_days"], sum_salary_ded),
-        ("Salary deduction amount", totals["salary_deduction_amount"], sum_salary_amt),
-        ("Net overtime minutes", totals["net_overtime_minutes"], sum_net_ot),
-        ("Late minutes", totals["late_minutes"], sum_late_min),
+        ("Late days", totals.get("late_days"), sum_late),
+        ("Absent days", totals.get("absent_days"), sum_absent),
+        ("Leave days", totals.get("leave_days"), sum_leave),
+        ("Leave deduction days", totals.get("leave_deduction_days"), sum_leave_ded),
+        ("Salary deduction days", totals.get("salary_deduction_days"), sum_salary_ded),
+        ("Salary deduction amount", totals.get("salary_deduction_amount"), sum_salary_amt),
+        ("Net overtime minutes", totals.get("net_overtime_minutes"), sum_net_ot),
+        ("Late minutes", totals.get("late_minutes"), sum_late_min),
     ]
     for label, a, b in checks:
         if flt(a) != flt(b):
             issues.append(f"{label}: summary={a} detail={b}")
 
     # proof row count consistency (informational)
-    late_proof_late = sum(1 for r in data["late_proof"] if r.get("attendance_status") == "Late")
-    if late_proof_late != totals["late_days"]:
-        issues.append(f"Late proof rows={late_proof_late} summary late days={totals['late_days']}")
+    late_proof = data.get("late_proof") or []
+    late_proof_late = sum(1 for r in late_proof if r.get("attendance_status") == "Late")
+    if late_proof_late != cint(totals.get("late_days")):
+        issues.append(f"Late proof rows={late_proof_late} summary late days={totals.get('late_days')}")
 
     if issues:
         return "Mismatch", "Verification mismatch: " + "; ".join(issues)
@@ -493,7 +575,7 @@ def _build_excel(data):
         return ws
 
     # Summary
-    headers = ["Employee", "Name", "Department", "Leave Days (Excl Sun/Holiday)", "Casual", "Sick", "Annual", "Other Leaves", "Adjacent Holiday Leave Days", "Absent Days", "Late G1", "Late G2", "Late G3", "Late Days", "Late Minutes", "Late HH:MM", "Waived by OT Days", "Leave Deduction Days", "Salary Deduction Days", "Salary Deduction Amount", "Net OT Minutes", "Net OT Hours", "Opening Casual Balance", "Closing Casual Balance"]
+    headers = ["Employee", "Name", "Department", "Leave Days (Excl Sun/Holiday)", "Casual", "Sick", "Annual", "Other Leaves", "Adjacent Holiday Leave Days", "Absent Days", "Late G1", "Late G2", "Late G3", "Late Days", "Late Minutes", "Late HH:MM", "Waived by OT Days", "Leave Deduction Days", "Salary Deduction Days", "Salary Deduction Amount", "Net OT Minutes", "Net OT Hours", "Required Hours", "Worked Hours", "Short/Extra Hours", "Hours %", "Missing OUT Days", "Opening Casual Balance", "Closing Casual Balance"]
     rows = []
     for r in data["summary_rows"]:
         lb = r.get("leave_breakdown") or {}
@@ -501,9 +583,9 @@ def _build_excel(data):
         sick = flt(lb.get("Sick Leave", lb.get("Sick", 0)))
         annual = flt(lb.get("Annual Leave", lb.get("Annual", 0)))
         other = flt(sum(v for k, v in lb.items() if k not in ("Casual Leave", "Casual", "Sick Leave", "Sick", "Annual Leave", "Annual")), 2)
-        rows.append([r["employee"], r["employee_name"], r.get("department"), r["leave_days_excl_holidays"], casual, sick, annual, other, r["adjacent_holiday_leave_days"], r["absent_days"], r["grade1_days"], r["grade2_days"], r["grade3_days"], r["late_days"], r["late_minutes"], r["late_minutes_hhmm"], r["waived_overtime_days"], r["leave_deduction_days"], r["salary_deduction_days"], r["salary_deduction_amount"], r["net_overtime_minutes"], r["net_overtime_hours"], r["opening_casual_leave_balance"], r["closing_casual_leave_balance"]])
+        rows.append([r["employee"], r["employee_name"], r.get("department"), r["leave_days_excl_holidays"], casual, sick, annual, other, r["adjacent_holiday_leave_days"], r["absent_days"], r["grade1_days"], r["grade2_days"], r["grade3_days"], r["late_days"], r["late_minutes"], r["late_minutes_hhmm"], r["waived_overtime_days"], r["leave_deduction_days"], r["salary_deduction_days"], r["salary_deduction_amount"], r["net_overtime_minutes"], r["net_overtime_hours"], r.get("required_hours"), r.get("worked_hours"), r.get("shortfall_hours"), r.get("hours_completion_pct"), r.get("missing_out_days"), r["opening_casual_leave_balance"], r["closing_casual_leave_balance"]])
     t = data["totals"]
-    rows.append(["TOTAL", "", "", t["leave_days"], "", "", "", "", "", t["absent_days"], "", "", "", t["late_days"], t["late_minutes"], t["total_late_minutes_hhmm"], t["waived_overtime_days"], t["leave_deduction_days"], t["salary_deduction_days"], t["salary_deduction_amount"], t["net_overtime_minutes"], t["total_net_overtime_hours"], "", ""])
+    rows.append(["TOTAL", "", "", t["leave_days"], "", "", "", "", "", t["absent_days"], "", "", "", t["late_days"], t["late_minutes"], t["total_late_minutes_hhmm"], t["waived_overtime_days"], t["leave_deduction_days"], t["salary_deduction_days"], t["salary_deduction_amount"], t["net_overtime_minutes"], t["total_net_overtime_hours"], t.get("total_required_hours"), t.get("total_worked_hours"), t.get("total_shortfall_hours"), t.get("hours_completion_pct"), "", "", ""])
     ws = add_sheet("Summary", headers, rows)
     for cell in ws[ws.max_row]:
         cell.font = Font(bold=True)
@@ -512,13 +594,17 @@ def _build_excel(data):
     add_sheet("Leave Detail", ["Employee", "Name", "Leave Application", "Leave Type", "From", "To", "Working Days Counted", "Holidays/Sundays Excluded", "Excluded Count", "Status", "Reason", "Half Day", "Adjacent Holiday Counted", "Leave Ledger Entry"],
         [[r["employee"], r["employee_name"], r.get("leave_application"), r.get("leave_type"), r.get("from_date"), r.get("to_date"), r.get("working_days_counted"), ", ".join(x["date"]+"("+x["reason"]+")" for x in (r.get("excluded_days") or [])), r.get("excluded_count"), r.get("status"), r.get("reason"), r.get("half_day"), r.get("adjacent_holiday_counted"), r.get("leave_ledger_entry")] for r in data["leave_detail"]])
 
-    # Late & Deduction Proof
-    add_sheet("Late & Deduction Proof", ["Employee", "Name", "Date", "In Time Rule", "First Check-in", "Last Check-out", "Late Minutes", "Grade", "Deduction Fraction", "Covered by OT", "How Settled", "Daily Log", "Deduction Entry", "Leave Ledger Entry", "Additional Salary", "Attendance Status"],
-        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r["first_checkin"], r["last_checkout"], r["late_minutes"], r["grade"], r["deduction_fraction"], r["covered_by_overtime"], r["settlement"], r["daily_log"], r["deduction_entry"], r["leave_ledger_entry"], r["additional_salary"], r["attendance_status"]] for r in data["late_proof"]])
+    # Daily Attendance (all days)
+    add_sheet("Daily Attendance", ["Employee", "Name", "Date", "In Time Rule", "Out Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction", "Status", "Missing Checkout", "Auto Checkout 23:59", "Daily Log"],
+        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r.get("out_time_rule",""), r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["attendance_status"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r["daily_log"]] for r in data.get("daily_rows", [])])
+
+    # Late & Deduction Proof (relevant rows only; excludes On Time)
+    add_sheet("Late & Deduction Proof", ["Employee", "Name", "Date", "In Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction Fraction", "Covered by OT", "How Settled", "Missing Checkout", "Auto Checkout 23:59", "Daily Log", "Deduction Entry", "Leave Ledger Entry", "Additional Salary", "Attendance Status"],
+        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["covered_by_overtime"], r["settlement"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r["daily_log"], r["deduction_entry"], r["leave_ledger_entry"], r["additional_salary"], r["attendance_status"]] for r in data["late_proof"]])
 
     # Overtime Proof
-    add_sheet("Overtime Proof", ["Employee", "Name", "Date", "Out Time Rule", "Overtime Until", "Last Out", "Overtime Minutes", "Offset Minutes", "Net Overtime Minutes", "Daily Log"],
-        [[r["employee"], r["employee_name"], r["date"], r["out_time_rule"], r["overtime_until"], r["last_out"], r["overtime_minutes"], r["offset_minutes"], r["net_overtime_minutes"], r["daily_log"]] for r in data["overtime_proof"]])
+    add_sheet("Overtime Proof", ["Employee", "Name", "Date", "Out Time Rule", "Overtime Until", "Last Out", "Overtime Minutes", "Offset Minutes", "Net Overtime Minutes", "Effective Late Min", "Missing Checkout", "Auto Checkout 23:59", "Daily Log"],
+        [[r["employee"], r["employee_name"], r["date"], r["out_time_rule"], r["overtime_until"], r["last_out"], r["overtime_minutes"], r["offset_minutes"], r["net_overtime_minutes"], r.get("effective_late_minutes",0), r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r["daily_log"]] for r in data["overtime_proof"]])
 
     # Raw Check-ins
     add_sheet("Raw Check-ins", ["Employee", "Name", "Checkin ID", "Time", "Log Type", "Device/Source", "Skip Auto Attendance"],
@@ -595,9 +681,9 @@ def _build_pdf(data, verification_status, verification_message):
         leaves = leave_by_emp.get(r["employee"], [])
         proof_html = ""
         for p in proofs:
-            proof_html += f"<tr><td>{esc(p['date'])}</td><td>{esc(p['in_time_rule'])}</td><td>{esc(p['first_checkin'])}</td><td>{esc(p['last_checkout'])}</td><td style='text-align:right'>{p['late_minutes']}</td><td>{esc(p['grade'])}</td><td style='text-align:right'>{p['deduction_fraction']}</td><td>{esc(p['covered_by_overtime'])}</td><td>{esc(p['settlement'])}</td><td>{esc(p.get('leave_ledger_entry') or '')}</td><td>{esc(p.get('additional_salary') or '')}</td></tr>"
+            proof_html += f"<tr><td>{esc(p['date'])}</td><td>{esc(p['in_time_rule'])}</td><td>{esc(p['first_checkin'])}</td><td>{esc(p['last_checkout'])}</td><td style='text-align:right'>{p['late_minutes']}</td><td style='text-align:right'>{p.get('ot_offset_minutes',0)}</td><td style='text-align:right'>{p.get('effective_late_minutes',p['late_minutes'])}</td><td>{esc(p['grade'])}</td><td style='text-align:right'>{p['deduction_fraction']}</td><td>{esc(p['covered_by_overtime'])}</td><td>{esc(p['settlement'])}</td><td>{esc(p.get('leave_ledger_entry') or '')}</td><td>{esc(p.get('additional_salary') or '')}</td></tr>"
         if not proof_html:
-            proof_html = "<tr><td colspan='11' style='text-align:center;color:#666'>No late/attendance proof rows</td></tr>"
+            proof_html = "<tr><td colspan='13' style='text-align:center;color:#666'>No late/attendance proof rows</td></tr>"
         leave_html = ""
         for l in leaves:
             leave_html += f"<tr><td>{esc(l.get('leave_application'))}</td><td>{esc(l.get('leave_type'))}</td><td>{esc(l.get('from_date'))}</td><td>{esc(l.get('to_date'))}</td><td style='text-align:right'>{l.get('working_days_counted')}</td><td>{esc(l.get('excluded_count'))}</td><td>{esc(l.get('status'))}</td></tr>"
@@ -612,7 +698,7 @@ def _build_pdf(data, verification_status, verification_message):
   <h4>Leave Detail</h4>
   <table class='t'><tr><th>Leave App</th><th>Type</th><th>From</th><th>To</th><th>Working Days</th><th>Excluded</th><th>Status</th></tr>{leave_html}</table>
   <h4>Late & Deduction Proof</h4>
-  <table class='t'><tr><th>Date</th><th>In Rule</th><th>Check-in</th><th>Check-out</th><th>Late Min</th><th>Grade</th><th>Deduction</th><th>OT Waived</th><th>Settled</th><th>LLE</th><th>Additional Salary</th></tr>{proof_html}</table>
+  <table class='t'><tr><th>Date</th><th>In Rule</th><th>Check-in</th><th>Check-out</th><th>Late Min</th><th>OT Offset</th><th>Effective Late</th><th>Grade</th><th>Deduction</th><th>OT Waived</th><th>Settled</th><th>LLE</th><th>Additional Salary</th></tr>{proof_html}</table>
 </div>"""
 
     warn = ""
@@ -784,3 +870,4 @@ def scheduled_monthly_report_job(date=None):
         generate_monthly_attendance_report(month=d, company=company, force=0, generated_by="Scheduler")
     except Exception:
         frappe.log_error(title="Monthly attendance report generation failed")
+
