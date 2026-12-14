@@ -144,7 +144,9 @@
    "fieldname": "late_reason",
    "fieldtype": "Small Text",
    "label": "Late Reason",
-   "description": "Reason for late arrival (entered by HR/user)."
+   "description": "Reason for late arrival (entered by HR/user).",
+   "in_standard_filter": 1,
+   "in_list_view": 0
   }
  ],
  "field_order": [

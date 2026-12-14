@@ -203,7 +203,7 @@ def _get_late_logs(employee, start, end):
     return frappe.get_all(
         "Late Arrival Log",
         filters={"employee": employee, "attendance_date": ["between", [start, end]]},
-        fields=["name", "attendance_date", "attendance_status", "status", "arrival_time", "exit_time", "in_time_used", "out_time_used", "late_minutes", "grade", "deduction_days", "overtime_minutes", "overtime_offset_minutes", "net_overtime_minutes", "deduction_entry"],
+        fields=["name", "attendance_date", "attendance_status", "status", "arrival_time", "exit_time", "in_time_used", "out_time_used", "late_minutes", "grade", "deduction_days", "overtime_minutes", "overtime_offset_minutes", "net_overtime_minutes", "deduction_entry", "late_reason"],
         order_by="attendance_date asc",
     )
 
@@ -428,6 +428,7 @@ def collect_monthly_report(company, start, end):
                 "attendance_status": status,
                 "missing_checkout": "Yes" if missing_checkout else "No",
                 "auto_checkout_2359": "Yes" if auto_checkout else "No",
+                "late_reason": (l.get("late_reason") or "").strip(),
             }
             # daily sheet keeps all days
             daily_rows.append(row_common)
@@ -595,12 +596,12 @@ def _build_excel(data):
         [[r["employee"], r["employee_name"], r.get("leave_application"), r.get("leave_type"), r.get("from_date"), r.get("to_date"), r.get("working_days_counted"), ", ".join(x["date"]+"("+x["reason"]+")" for x in (r.get("excluded_days") or [])), r.get("excluded_count"), r.get("status"), r.get("reason"), r.get("half_day"), r.get("adjacent_holiday_counted"), r.get("leave_ledger_entry")] for r in data["leave_detail"]])
 
     # Daily Attendance (all days)
-    add_sheet("Daily Attendance", ["Employee", "Name", "Date", "In Time Rule", "Out Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction", "Status", "Missing Checkout", "Auto Checkout 23:59", "Daily Log"],
-        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r.get("out_time_rule",""), r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["attendance_status"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r["daily_log"]] for r in data.get("daily_rows", [])])
+    add_sheet("Daily Attendance", ["Employee", "Name", "Date", "In Time Rule", "Out Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction", "Status", "Missing Checkout", "Auto Checkout 23:59", "Late Reason", "Daily Log"],
+        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r.get("out_time_rule",""), r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["attendance_status"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r.get("late_reason",""), r["daily_log"]] for r in data.get("daily_rows", [])])
 
     # Late & Deduction Proof (relevant rows only; excludes On Time)
-    add_sheet("Late & Deduction Proof", ["Employee", "Name", "Date", "In Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction Fraction", "Covered by OT", "How Settled", "Missing Checkout", "Auto Checkout 23:59", "Daily Log", "Deduction Entry", "Leave Ledger Entry", "Additional Salary", "Attendance Status"],
-        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["covered_by_overtime"], r["settlement"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r["daily_log"], r["deduction_entry"], r["leave_ledger_entry"], r["additional_salary"], r["attendance_status"]] for r in data["late_proof"]])
+    add_sheet("Late & Deduction Proof", ["Employee", "Name", "Date", "In Time Rule", "First Check-in", "Last Check-out", "Raw Late Min", "OT Min", "OT Offset", "Effective Late Min", "Adjusted Grade", "Deduction Fraction", "Covered by OT", "How Settled", "Missing Checkout", "Auto Checkout 23:59", "Late Reason", "Daily Log", "Deduction Entry", "Leave Ledger Entry", "Additional Salary", "Attendance Status"],
+        [[r["employee"], r["employee_name"], r["date"], r["in_time_rule"], r["first_checkin"], r["last_checkout"], r["late_minutes"], r.get("overtime_minutes",0), r.get("ot_offset_minutes",0), r.get("effective_late_minutes",0), r["grade"], r["deduction_fraction"], r["covered_by_overtime"], r["settlement"], r.get("missing_checkout","No"), r.get("auto_checkout_2359","No"), r.get("late_reason",""), r["daily_log"], r["deduction_entry"], r["leave_ledger_entry"], r["additional_salary"], r["attendance_status"]] for r in data["late_proof"]])
 
     # Overtime Proof
     add_sheet("Overtime Proof", ["Employee", "Name", "Date", "Out Time Rule", "Overtime Until", "Last Out", "Overtime Minutes", "Offset Minutes", "Net Overtime Minutes", "Effective Late Min", "Missing Checkout", "Auto Checkout 23:59", "Daily Log"],

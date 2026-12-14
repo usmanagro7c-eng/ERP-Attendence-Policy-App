@@ -37,6 +37,9 @@ def execute(filters=None):
 	if filters.get("status"):
 		conditions.append("l.attendance_status = %(status)s")
 		values["status"] = filters.status
+	if filters.get("late_reason"):
+		conditions.append("l.late_reason like %(late_reason)s")
+		values["late_reason"] = f"%{filters.late_reason}%"
 
 	where = " and ".join(conditions)
 	rows = frappe.db.sql(
@@ -56,7 +59,8 @@ def execute(filters=None):
 			l.overtime_offset_minutes,
 			l.net_overtime_minutes,
 			l.attendance_status,
-			l.status as processing_status
+			l.status as processing_status,
+			l.late_reason
 		from `tabLate Arrival Log` l
 		left join `tabEmployee` e on e.name = l.employee
 		where {where}
@@ -124,6 +128,7 @@ def execute(filters=None):
 			"overtime_offset_minutes": int(r.get("overtime_offset_minutes") or 0),
 			"net_overtime_minutes": int(r.get("net_overtime_minutes") or 0),
 			"status": status,
+			"late_reason": (r.get("late_reason") or "").strip(),
 		}
 		for k in ("late_minutes", "overtime_minutes", "overtime_offset_minutes", "net_overtime_minutes"):
 			totals[k] += row[k]
@@ -153,6 +158,7 @@ def execute(filters=None):
 		{"label": _("OT Offset"), "fieldname": "overtime_offset_minutes", "fieldtype": "Int", "width": 85},
 		{"label": _("Net OT"), "fieldname": "net_overtime_minutes", "fieldtype": "Int", "width": 85},
 		{"label": _("Status"), "fieldname": "status", "fieldtype": "Data", "width": 140},
+		{"label": _("Late Reason"), "fieldname": "late_reason", "fieldtype": "Data", "width": 220},
 	]
 
 	report_summary = [
@@ -220,5 +226,6 @@ def _fallback_from_checkins(date, filters, s, exempt):
 			"overtime_offset_minutes": 0,
 			"net_overtime_minutes": 0,
 			"attendance_status": "Exempt" if emp in exempt else "On Time",
+			"late_reason": "",
 		})
 	return out

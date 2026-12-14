@@ -31,6 +31,11 @@ frappe.query_reports["Daily Attendance Summary"] = {
 			fieldtype: "Select",
 			options: "\nOn Time\nLate\nCovered by Overtime\nAbsent\nOn Leave\nExempt",
 		},
+		{
+			fieldname: "late_reason",
+			label: __("Late Reason"),
+			fieldtype: "Data",
+		},
 	],
 	formatter: function (value, row, column, data, default_formatter) {
 		value = default_formatter(value, row, column, data);
