@@ -394,3 +394,58 @@ def generate_monthly_attendance_report(month=None, company=None, force=0):
 	frappe.only_for(["HR Manager", "System Manager"])
 	from attendance_policy.monthly_report import generate_monthly_attendance_report as _gen
 	return _gen(month=month, company=company, force=force, generated_by=frappe.session.user)
+
+
+@frappe.whitelist()
+def reevaluate_attendance(from_date, to_date):
+	"""Recompute existing Late Arrival Log rows in a date range using current rules."""
+	frappe.only_for(["HR Manager", "System Manager"])
+	from frappe.utils import getdate, flt, cint
+	from attendance_policy.tasks import settings as _settings, get_employee_timing, evaluate_attendance, truncate_to_minute
+
+	s = _settings()
+	start = getdate(from_date)
+	end = getdate(to_date)
+	if end < start:
+		frappe.throw("To Date must be after From Date")
+
+	rows = frappe.get_all(
+		"Late Arrival Log",
+		filters={"attendance_date": ["between", [start, end]]},
+		fields=["name", "employee", "status", "deduction_entry", "arrival_time", "exit_time", "in_time_used", "out_time_used"],
+		order_by="attendance_date asc",
+	)
+
+	updated = skipped = 0
+	for r in rows:
+		if r.status == "Processed" or r.deduction_entry:
+			skipped += 1
+			continue
+		in_time = truncate_to_minute(r.in_time_used)
+		out_time = truncate_to_minute(r.out_time_used)
+		timing_cfg = get_employee_timing(r.employee, s)
+		if not in_time or not out_time:
+			in_time = in_time or timing_cfg["in_time"]
+			out_time = out_time or timing_cfg["out_time"]
+		timing = {
+			"in_time": in_time,
+			"out_time": out_time,
+			"overtime_allowed": timing_cfg.get("overtime_allowed"),
+			"overtime_until": timing_cfg.get("overtime_until"),
+		}
+		metrics = evaluate_attendance(r.arrival_time, r.exit_time, timing, s)
+		frappe.db.set_value("Late Arrival Log", r.name, {
+			"attendance_status": metrics["attendance_status"],
+			"grade": metrics.get("grade"),
+			"deduction_days": flt(metrics.get("deduction_days") or 0),
+			"late_minutes": cint(metrics.get("late_minutes") or 0),
+			"overtime_minutes": cint(metrics.get("overtime_minutes") or 0),
+			"overtime_offset_minutes": cint(metrics.get("overtime_offset_minutes") or 0),
+			"net_overtime_minutes": cint(metrics.get("net_overtime_minutes") or 0),
+			"in_time_used": metrics.get("in_time_used"),
+			"out_time_used": metrics.get("out_time_used"),
+		}, update_modified=False)
+		updated += 1
+
+	frappe.db.commit()
+	return {"total": len(rows), "updated": updated, "skipped": skipped}

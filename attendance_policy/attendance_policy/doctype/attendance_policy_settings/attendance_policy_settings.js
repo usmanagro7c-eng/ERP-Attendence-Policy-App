@@ -32,6 +32,10 @@ frappe.ui.form.on("Attendance Policy Settings", {
 				show_month_end_dialog(frm, false);
 			}, __("Actions"));
 
+			frm.add_custom_button(__("Re-evaluate Grades & Deductions"), function () {
+				show_reevaluate_dialog(frm);
+			}, __("Actions"));
+
 			frm.add_custom_button(__("Generate Monthly Report"), function () {
 				show_generate_monthly_report_dialog(frm);
 			}).addClass("btn-primary");
@@ -202,6 +206,37 @@ function show_bulk_timing_dialog(frm) {
 						indicator: "green",
 					});
 					frm.reload_doc();
+				},
+			});
+		},
+	});
+	d.show();
+}
+
+function show_reevaluate_dialog(frm) {
+	let d = new frappe.ui.Dialog({
+		title: __("Re-evaluate Grades & Deductions"),
+		fields: [
+			{ fieldname: "from_date", label: __("From Date"), fieldtype: "Date", reqd: 1, default: frappe.datetime.month_start() },
+			{ fieldname: "to_date", label: __("To Date"), fieldtype: "Date", reqd: 1, default: frappe.datetime.get_today() },
+			{ fieldname: "note", fieldtype: "HTML", options: "<p class='text-muted'>Existing Late Arrival Log rows in this range will be recomputed using current rules (OT-adjusted grading). Processed/settled rows are skipped.</p>" },
+		],
+		primary_action_label: __("Re-evaluate"),
+		primary_action: function (values) {
+			d.hide();
+			frappe.call({
+				method: "attendance_policy.attendance_policy.doctype.attendance_policy_settings.attendance_policy_settings.reevaluate_attendance",
+				args: { from_date: values.from_date, to_date: values.to_date },
+				freeze: true,
+				freeze_message: __("Re-evaluating attendance..."),
+				callback: function (r) {
+					if (!r.message) return;
+					const m = r.message;
+					frappe.msgprint({
+						title: __("Re-evaluation Completed"),
+						message: __("Checked: {0}<br>Updated: {1}<br>Skipped (processed/settled): {2}", [m.total, m.updated, m.skipped]),
+						indicator: "green",
+					});
 				},
 			});
 		},
