@@ -421,12 +421,10 @@ def reevaluate_attendance(from_date, to_date):
 		if r.status == "Processed" or r.deduction_entry:
 			skipped += 1
 			continue
-		in_time = truncate_to_minute(r.in_time_used)
-		out_time = truncate_to_minute(r.out_time_used)
 		timing_cfg = get_employee_timing(r.employee, s)
-		if not in_time or not out_time:
-			in_time = in_time or timing_cfg["in_time"]
-			out_time = out_time or timing_cfg["out_time"]
+		# Use current employee timing as source of truth for re-evaluation.
+		in_time = truncate_to_minute(timing_cfg.get("in_time") or r.in_time_used)
+		out_time = truncate_to_minute(timing_cfg.get("out_time") or r.out_time_used)
 		timing = {
 			"in_time": in_time,
 			"out_time": out_time,
