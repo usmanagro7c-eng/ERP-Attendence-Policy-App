@@ -907,6 +907,37 @@ def get_habitual_count():
 
 
 @frappe.whitelist()
+@frappe.whitelist()
+def sync_biometric_and_grade_today():
+	"""Sync punches from ZKTeco (if installed) then grade today's attendance."""
+	frappe.only_for(["HR Manager", "System Manager"])
+	sync_result = {"status": "skipped", "created": 0, "skipped_duplicate": 0, "errors": []}
+	try:
+		from zkteco_sync.zkteco_sync.sync_engine import run_sync
+		sync_result = run_sync(source="manual", from_date=today(), to_date=today()) or sync_result
+	except Exception as e:
+		sync_result = {"status": "error", "created": 0, "skipped_duplicate": 0, "errors": [str(e)]}
+
+	# Grade today (upsert logs) without blocking on sync errors
+	graded = None
+	try:
+		graded = daily_job(date=today())
+	except Exception as e:
+		frappe.log_error(title="sync_biometric_and_grade_today: grading failed")
+		return (
+			f"Sync: {sync_result.get('status')} (created {sync_result.get('created', 0)}, "
+			f"skipped duplicate {sync_result.get('skipped_duplicate', 0)}). "
+			f"Grading failed: {frappe.utils.escape_html(str(e))}"
+		)
+
+	return (
+		f"Sync: {sync_result.get('status')} (created {sync_result.get('created', 0)}, "
+		f"skipped duplicate {sync_result.get('skipped_duplicate', 0)}, "
+		f"auto checkouts {sync_result.get('auto_checkouts_created', 0)}). "
+		f"Today graded."
+	)
+
+
 def get_net_overtime_hours_this_month():
 	from frappe.utils import get_first_day, get_last_day
 	start = get_first_day(today())
