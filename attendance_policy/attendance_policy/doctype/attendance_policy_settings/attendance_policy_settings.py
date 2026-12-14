@@ -418,7 +418,7 @@ def reevaluate_attendance(from_date, to_date):
 	rows = frappe.get_all(
 		"Late Arrival Log",
 		filters={"attendance_date": ["between", [start, end]]},
-		fields=["name", "employee", "status", "deduction_entry", "arrival_time", "exit_time", "in_time_used", "out_time_used", "auto_out_assumed"],
+		fields=["name", "employee", "attendance_date", "status", "deduction_entry", "arrival_time", "exit_time", "in_time_used", "out_time_used", "auto_out_assumed"],
 		order_by="attendance_date asc",
 	)
 
