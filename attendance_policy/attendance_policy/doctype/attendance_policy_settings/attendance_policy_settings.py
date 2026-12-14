@@ -449,6 +449,9 @@ def reevaluate_attendance(from_date, to_date):
 				assumed_out, assumed_source = compute_assumed_out_time(r.employee, r.attendance_date, timing, s)
 				if assumed_out:
 					last_out = assumed_out
+				elif cint(r.auto_out_assumed):
+					# previously auto-assumed but no longer eligible (e.g. current day) -> clear
+					last_out = None
 
 		metrics = evaluate_attendance(r.arrival_time, last_out, timing, s)
 		auto_assumed = 1 if (assumed_out and (not r.exit_time or cint(r.auto_out_assumed))) else 0

@@ -232,6 +232,9 @@ def compute_assumed_out_time(employee, date, timing, s):
 	"""Return (assumed_out_time, source) for missing OUT punch, or (None, None)."""
 	if not cint(getattr(s, "auto_handle_missing_out", 0)):
 		return None, None
+	# Don't assume OUT for current/future day (employee may still punch OUT)
+	if getdate(date) >= getdate(today()):
+		return None, None
 	lookback = cint(getattr(s, "missing_out_lookback_days", 7) or 7)
 	lookback = max(1, min(lookback, 30))
 	rows = frappe.get_all(
