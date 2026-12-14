@@ -385,15 +385,14 @@ def _upsert_daily_log(*, employee, date, emp_details, arrival, last_out, timing,
 		"status": status,
 	}
 
+	# Normalize non-deductible statuses
+	if attendance_status in ("On Time", "Absent", "On Leave", "Exempt", "Covered by Overtime"):
+		values["grade"] = None
+		values["deduction_days"] = 0
+		values["deduction_entry"] = None
+
 	if existing:
 		existing.update(values)
-		# Clear deduction link/grade when not a deductible late
-		if attendance_status != "Late":
-			existing.deduction_entry = None
-		if attendance_status in ("On Time", "Absent", "On Leave", "Exempt"):
-			existing.grade = None
-		if attendance_status != "Late":
-			existing.deduction_days = 0
 		existing.save(ignore_permissions=True)
 		return existing
 
