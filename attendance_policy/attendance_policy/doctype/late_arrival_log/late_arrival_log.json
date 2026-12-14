@@ -55,6 +55,19 @@
    "label": "Exit"
   },
   {
+   "fieldname": "auto_out_assumed",
+   "fieldtype": "Check",
+   "label": "Auto OUT Assumed",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "auto_out_source",
+   "fieldtype": "Data",
+   "label": "Auto OUT Source",
+   "read_only": 1
+  },
+  {
    "fieldname": "grade",
    "fieldtype": "Select",
    "label": "Grade",

@@ -79,6 +79,26 @@
    "description": "Turn off only if you want to ignore device check-ins marked Skip Auto Attendance."
   },
   {
+   "fieldname": "sb_missing_out",
+   "fieldtype": "Section Break",
+   "label": "Missing OUT (Auto)"
+  },
+  {
+   "fieldname": "auto_handle_missing_out",
+   "fieldtype": "Check",
+   "label": "Auto-handle missing OUT punch",
+   "default": "0",
+   "description": "When OUT is missing, assume OUT time automatically (no fake checkin created)."
+  },
+  {
+   "fieldname": "missing_out_lookback_days",
+   "fieldtype": "Int",
+   "label": "Missing OUT Average Lookback Days",
+   "default": "7",
+   "depends_on": "eval:doc.auto_handle_missing_out",
+   "description": "Use average OUT time from last N valid days (fallback: scheduled OUT time)."
+  },
+  {
    "fieldname": "tab_timings",
    "fieldtype": "Tab Break",
    "label": "Employee Timings"

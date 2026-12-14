@@ -401,7 +401,13 @@ def reevaluate_attendance(from_date, to_date):
 	"""Recompute existing Late Arrival Log rows in a date range using current rules."""
 	frappe.only_for(["HR Manager", "System Manager"])
 	from frappe.utils import getdate, flt, cint
-	from attendance_policy.tasks import settings as _settings, get_employee_timing, evaluate_attendance, truncate_to_minute
+	from attendance_policy.tasks import (
+		settings as _settings,
+		get_employee_timing,
+		evaluate_attendance,
+		truncate_to_minute,
+		compute_assumed_out_time,
+	)
 
 	s = _settings()
 	start = getdate(from_date)
@@ -412,7 +418,7 @@ def reevaluate_attendance(from_date, to_date):
 	rows = frappe.get_all(
 		"Late Arrival Log",
 		filters={"attendance_date": ["between", [start, end]]},
-		fields=["name", "employee", "status", "deduction_entry", "arrival_time", "exit_time", "in_time_used", "out_time_used"],
+		fields=["name", "employee", "status", "deduction_entry", "arrival_time", "exit_time", "in_time_used", "out_time_used", "auto_out_assumed"],
 		order_by="attendance_date asc",
 	)
 
@@ -431,7 +437,23 @@ def reevaluate_attendance(from_date, to_date):
 			"overtime_allowed": timing_cfg.get("overtime_allowed"),
 			"overtime_until": timing_cfg.get("overtime_until"),
 		}
-		metrics = evaluate_attendance(r.arrival_time, r.exit_time, timing, s)
+
+		assumed_out = None
+		assumed_source = None
+		last_out = r.exit_time
+		# If exit is missing OR was previously auto-assumed, recompute assumption
+		if r.arrival_time and (not last_out or cint(r.auto_out_assumed)):
+			# only auto-assume when there is no real out punch
+			has_real_out = last_out and not cint(r.auto_out_assumed)
+			if not has_real_out:
+				assumed_out, assumed_source = compute_assumed_out_time(r.employee, r.attendance_date, timing, s)
+				if assumed_out:
+					last_out = assumed_out
+
+		metrics = evaluate_attendance(r.arrival_time, last_out, timing, s)
+		auto_assumed = 1 if (assumed_out and (not r.exit_time or cint(r.auto_out_assumed))) else 0
+		if auto_assumed:
+			metrics["last_out_min"] = assumed_out
 		frappe.db.set_value("Late Arrival Log", r.name, {
 			"attendance_status": metrics["attendance_status"],
 			"grade": metrics.get("grade"),
@@ -442,6 +464,9 @@ def reevaluate_attendance(from_date, to_date):
 			"net_overtime_minutes": cint(metrics.get("net_overtime_minutes") or 0),
 			"in_time_used": metrics.get("in_time_used"),
 			"out_time_used": metrics.get("out_time_used"),
+			"exit_time": metrics.get("last_out_min"),
+			"auto_out_assumed": auto_assumed,
+			"auto_out_source": assumed_source if auto_assumed else None,
 		}, update_modified=False)
 		updated += 1
 

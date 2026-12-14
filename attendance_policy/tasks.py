@@ -228,6 +228,46 @@ def compute_overtime_minutes(out_time, timing):
 	return max(0, effective_out - _time_to_minutes(out_limit))
 
 
+def compute_assumed_out_time(employee, date, timing, s):
+	"""Return (assumed_out_time, source) for missing OUT punch, or (None, None)."""
+	if not cint(getattr(s, "auto_handle_missing_out", 0)):
+		return None, None
+	lookback = cint(getattr(s, "missing_out_lookback_days", 7) or 7)
+	lookback = max(1, min(lookback, 30))
+	rows = frappe.get_all(
+		"Late Arrival Log",
+		filters={
+			"employee": employee,
+			"attendance_date": ["<", getdate(date)],
+			"exit_time": ["is", "set"],
+		},
+		fields=["attendance_date", "exit_time", "auto_out_assumed"],
+		order_by="attendance_date desc",
+		limit_page_length=lookback * 3,
+	)
+	valid = []
+	for r in rows:
+		if r.auto_out_assumed:
+			continue
+		et = truncate_to_minute(r.exit_time)
+		if not et:
+			continue
+		# ignore 23:59 auto checkout
+		if et.hour == 23 and et.minute == 59:
+			continue
+		valid.append(_time_to_minutes(et))
+		if len(valid) >= lookback:
+			break
+	if valid:
+		avg = int(round(sum(valid) / len(valid)))
+		return _minutes_to_time(avg), f"avg_last_{len(valid)}_days"
+	# fallback to scheduled out
+	out_time = truncate_to_minute(timing.get("out_time")) if timing else None
+	if out_time:
+		return out_time, "scheduled_out"
+	return None, None
+
+
 def evaluate_attendance(arrival, last_out, timing, s):
 	"""Return computed attendance metrics for a single employee/day.
 
@@ -373,6 +413,8 @@ def _upsert_daily_log(*, employee, date, emp_details, arrival, last_out, timing,
 		"attendance_date": getdate(date),
 		"arrival_time": metrics.get("arrival_min"),
 		"exit_time": metrics.get("last_out_min"),
+		"auto_out_assumed": cint(metrics.get("auto_out_assumed") or 0),
+		"auto_out_source": metrics.get("auto_out_source"),
 		"in_time_used": metrics.get("in_time_used"),
 		"out_time_used": metrics.get("out_time_used"),
 		"late_minutes": cint(metrics.get("late_minutes") or 0),
@@ -641,7 +683,21 @@ def process_daily_employee(emp, ls, date, s, rows, exempt_emps=None):
 		return
 
 	# Evaluate attendance (including overtime)
-	metrics = evaluate_attendance(first, last, timing, s)
+	assumed_out = None
+	assumed_source = None
+	if first and not last:
+		assumed_out, assumed_source = compute_assumed_out_time(emp, date, timing, s)
+	metrics = evaluate_attendance(first, last or assumed_out, timing, s)
+	if assumed_out and not last:
+		metrics["auto_out_assumed"] = 1
+		metrics["auto_out_source"] = assumed_source
+		metrics["assumed_out_time"] = assumed_out
+		# exit_time in log represents assumed value (flagged)
+		metrics["last_out_min"] = assumed_out
+	else:
+		metrics["auto_out_assumed"] = 0
+		metrics["auto_out_source"] = None
+		metrics["assumed_out_time"] = None
 
 	# Half-day approved morning leave: skip morning late grading but still record OT/attendance
 	if skip_due_to_half_day and metrics["late_minutes"] > 0:
@@ -729,7 +785,19 @@ def recompute_pending_log(doc, s=None):
 		_upsert_leave_log(emp_details, doc.attendance_date, s)
 		return _get_existing_log(doc.employee, doc.attendance_date)
 
-	metrics = evaluate_attendance(first, last, timing, s)
+	assumed_out = None
+	assumed_source = None
+	if first and not last:
+		assumed_out, assumed_source = compute_assumed_out_time(doc.employee, doc.attendance_date, timing, s)
+	metrics = evaluate_attendance(first, last or assumed_out, timing, s)
+	if assumed_out and not last:
+		metrics["auto_out_assumed"] = 1
+		metrics["auto_out_source"] = assumed_source
+		metrics["assumed_out_time"] = assumed_out
+		metrics["last_out_min"] = assumed_out
+	else:
+		metrics["auto_out_assumed"] = 0
+		metrics["auto_out_source"] = None
 	if skip_due_to_half_day and metrics["late_minutes"] > 0:
 		metrics["late_minutes"] = 0
 		metrics["grade"] = None
