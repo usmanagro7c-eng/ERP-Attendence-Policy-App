@@ -376,20 +376,43 @@ def _get_checkins_for_employee(employee, date, s):
 	return frappe.get_all(
 		"Employee Checkin",
 		filters=checkin_filters,
-		fields=["name", "employee", "employee_name", "time", "log_type"],
+		fields=["name", "employee", "employee_name", "time", "log_type", "device_id"],
 		order_by="time asc",
 	)
+
+
+def _is_auto_checkout_placeholder(log):
+	"""True for system-generated auto checkout (not a real employee punch)."""
+	if not log:
+		return False
+	device = str((log.get("device_id") if isinstance(log, dict) else getattr(log, "device_id", "")) or "").strip().upper()
+	log_type = str((log.get("log_type") if isinstance(log, dict) else getattr(log, "log_type", "")) or "").strip().upper()
+	if log_type == "OUT" and device == "AUTO":
+		return True
+	t = log.get("time") if isinstance(log, dict) else getattr(log, "time", None)
+	if t:
+		tt = t.time() if hasattr(t, "time") and callable(getattr(t, "time")) else t
+		try:
+			if tt.hour == 23 and tt.minute == 59:
+				return True
+		except Exception:
+			pass
+	return False
 
 
 def _extract_first_last(ls):
 	if not ls:
 		return None, None
 	in_logs = [l for l in ls if l.log_type == "IN"]
-	out_logs = [l for l in ls if l.log_type == "OUT"]
+	out_logs = [l for l in ls if l.log_type == "OUT" and not _is_auto_checkout_placeholder(l)]
 	first_log = in_logs[0] if in_logs else ls[0]
-	last_log = out_logs[-1] if out_logs else (ls[-1] if len(ls) > 1 else None)
+	last_log = out_logs[-1] if out_logs else None
+	# fallback: if no real OUT, do NOT use AUTO placeholder as last punch
+	if not last_log:
+		# keep last_log None so missing-out logic can apply
+		pass
 	if last_log and last_log.time <= first_log.time and len(ls) > 1:
-		last_candidates = [l for l in ls if l.time > first_log.time]
+		last_candidates = [l for l in ls if l.time > first_log.time and not _is_auto_checkout_placeholder(l)]
 		last_log = last_candidates[-1] if last_candidates else None
 	first = first_log.time if first_log else None
 	last = last_log.time if last_log else None

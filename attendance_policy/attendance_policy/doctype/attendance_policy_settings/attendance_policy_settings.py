@@ -438,23 +438,21 @@ def reevaluate_attendance(from_date, to_date):
 			"overtime_until": timing_cfg.get("overtime_until"),
 		}
 
+		# Re-read checkins so AUTO placeholder checkouts are ignored
+		from attendance_policy.tasks import _get_checkins_for_employee, _extract_first_last
+		checkins = _get_checkins_for_employee(r.employee, r.attendance_date, s)
+		_first, _last_real = _extract_first_last(checkins)
+		arrival = _first or r.arrival_time
 		assumed_out = None
 		assumed_source = None
-		last_out = r.exit_time
-		# If exit is missing OR was previously auto-assumed, recompute assumption
-		if r.arrival_time and (not last_out or cint(r.auto_out_assumed)):
-			# only auto-assume when there is no real out punch
-			has_real_out = last_out and not cint(r.auto_out_assumed)
-			if not has_real_out:
-				assumed_out, assumed_source = compute_assumed_out_time(r.employee, r.attendance_date, timing, s)
-				if assumed_out:
-					last_out = assumed_out
-				elif cint(r.auto_out_assumed):
-					# previously auto-assumed but no longer eligible (e.g. current day) -> clear
-					last_out = None
+		last_out = _last_real
+		if not last_out and arrival:
+			assumed_out, assumed_source = compute_assumed_out_time(r.employee, r.attendance_date, timing, s)
+			if assumed_out:
+				last_out = assumed_out
 
-		metrics = evaluate_attendance(r.arrival_time, last_out, timing, s)
-		auto_assumed = 1 if (assumed_out and (not r.exit_time or cint(r.auto_out_assumed))) else 0
+		metrics = evaluate_attendance(arrival, last_out, timing, s)
+		auto_assumed = 1 if (assumed_out and not _last_real) else 0
 		if auto_assumed:
 			metrics["last_out_min"] = assumed_out
 		frappe.db.set_value("Late Arrival Log", r.name, {
